@@ -4,9 +4,12 @@ from decimal import Decimal, InvalidOperation
 from flask import abort, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from ..family.donation_types import DONATION_TYPE_CODES, DONATION_TYPES, DONATION_TYPES_BY_CODE
+from easyfrenchtax.donations import donation_rules
+
+from ..family.donation_types import DONATION_TYPE_CODES, donation_metadata
 from ..family.ifu_fields import IFU_FIELD_GROUPS, IFU_FIELD_KEYS
 from ..family.models import (
+    DonationCarryforward,
     DonationStatement,
     Family,
     FamilyMember,
@@ -166,10 +169,12 @@ def required_monetary_amount(value, field):
         raise ValueError(f"{field} must be a non-negative monetary amount") from error
     if not amount.is_finite() or amount < 0 or amount.as_tuple().exponent < -2:
         raise ValueError(f"{field} must be a non-negative monetary amount with at most two decimals")
+    if amount >= Decimal("10000000000"):
+        raise ValueError(f"{field} must be below 10 billion EUR")
     return amount
 
 
-def donation_statement_from_payload(data, tax_return, excluded_statement_id=None):
+def donation_statement_from_payload(data, tax_return, existing_statement=None):
     if not isinstance(data, dict):
         raise ValueError("Donation statement data must be an object")
 
@@ -181,28 +186,16 @@ def donation_statement_from_payload(data, tax_return, excluded_statement_id=None
         raise ValueError("Select a valid donation type")
 
     amount = required_monetary_amount(data.get("amount"), "Donation amount")
-    donation_metadata = DONATION_TYPES_BY_CODE[donation_type]
-    ceiling = Decimal(str(donation_metadata["ceiling"]))
-    if ceiling:
-        declared_amount = sum(
-            (
-                statement.amount
-                for statement in tax_return.donation_statements
-                if statement.id != excluded_statement_id
-                and DONATION_TYPES_BY_CODE[statement.donation_type]["tax_return_box"]
-                == donation_metadata["tax_return_box"]
-            ),
-            Decimal("0"),
-        )
-        if declared_amount + amount > ceiling:
-            raise ValueError(
-                f"Donation amount exceeds the {donation_metadata['tax_return_box']} ceiling of {ceiling:.2f}"
-            )
+    period = data.get("payment_period")
+    if period is None and existing_statement is not None and existing_statement.donation_type == donation_type:
+        period = existing_statement.payment_period
+    period = donation_rules(tax_return.year).resolve_period(donation_type, period)
 
     return DonationStatement(
         name=name.strip(),
         amount=amount,
         donation_type=donation_type,
+        payment_period=period,
     )
 
 
@@ -596,7 +589,13 @@ def delete_income_statement(income_statement_id):
 
 @api.route("/api/donation-types")
 def get_donation_types():
-    return jsonify(DONATION_TYPES)
+    filing_year = request.args.get("filing_year", type=int)
+    if filing_year is None:
+        return jsonify({"error": "Provide a filing_year"}), 400
+    try:
+        return jsonify(donation_metadata(filing_year))
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 422
 
 
 @api.route("/api/tax-returns/<int:tax_return_id>/donation-statements")
@@ -646,7 +645,7 @@ def update_donation_statement(donation_statement_id):
         updated_statement = donation_statement_from_payload(
             request.get_json(silent=True),
             statement.tax_return,
-            excluded_statement_id=statement.id,
+            existing_statement=statement,
         )
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
@@ -654,6 +653,7 @@ def update_donation_statement(donation_statement_id):
     statement.name = updated_statement.name
     statement.amount = updated_statement.amount
     statement.donation_type = updated_statement.donation_type
+    statement.payment_period = updated_statement.payment_period
     db.session.commit()
     return jsonify(statement.to_dict())
 
@@ -666,6 +666,44 @@ def delete_donation_statement(donation_statement_id):
     db.session.delete(statement)
     db.session.commit()
     return jsonify({"message": "Donation statement deleted successfully"})
+
+
+@api.route("/api/tax-returns/<int:tax_return_id>/donation-carryforwards", methods=["GET", "PUT"])
+def donation_carryforwards(tax_return_id):
+    tax_return = active_tax_return_or_404(tax_return_id)
+    if tax_return is None:
+        return jsonify({"error": "Tax return is archived"}), 410
+    if request.method == "GET":
+        return jsonify([balance.to_dict() for balance in tax_return.donation_carryforwards])
+    if not tax_return.has_donation_statements:
+        return jsonify({"error": "Donation statements are not enabled for this tax return"}), 409
+    data = request.get_json(silent=True)
+    try:
+        donation_rules(tax_return.year)
+        if not isinstance(data, list) or len(data) > 5:
+            raise ValueError("Provide up to five carryforward balances")
+        validated = {}
+        income_year = tax_return.year - 1
+        for row in data:
+            if not isinstance(row, dict) or set(row) != {"origin_income_year", "amount"}:
+                raise ValueError("Provide an origin_income_year and amount for each balance")
+            year = row["origin_income_year"]
+            if type(year) is not int or not income_year - 5 <= year < income_year:
+                raise ValueError("Origins must be one of the preceding five payment years")
+            if year in validated:
+                raise ValueError("Duplicate carryforward origin year")
+            validated[year] = required_monetary_amount(row["amount"], "Carryforward amount")
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
+    existing = {balance.origin_income_year: balance for balance in tax_return.donation_carryforwards}
+    balances = []
+    for year, amount in sorted(validated.items()):
+        balance = existing.get(year) or DonationCarryforward(origin_income_year=year)
+        balance.amount = amount
+        balances.append(balance)
+    tax_return.donation_carryforwards[:] = balances
+    db.session.commit()
+    return jsonify([balance.to_dict() for balance in tax_return.donation_carryforwards])
 
 
 @api.route("/api/ifu-fields")

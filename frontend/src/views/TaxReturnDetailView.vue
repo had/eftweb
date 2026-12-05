@@ -8,6 +8,7 @@ import DonationStatementFormModal from '@/components/DonationStatementFormModal.
 import IfuStatementFormModal from '@/components/IfuStatementFormModal.vue'
 import IncomeStatementFormModal from '@/components/IncomeStatementFormModal.vue'
 import TaxReturnFormModal from '@/components/TaxReturnFormModal.vue'
+import DonationCarryforwards from '@/components/tax-return-detail/DonationCarryforwards.vue'
 import DonationStatementsSection from '@/components/tax-return-detail/DonationStatementsSection.vue'
 import IncomeStatementsSection from '@/components/tax-return-detail/IncomeStatementsSection.vue'
 import InvestmentStatementsSection from '@/components/tax-return-detail/InvestmentStatementsSection.vue'
@@ -21,7 +22,10 @@ const taxReturn = ref(null)
 const family = ref(null)
 const incomeStatements = ref([])
 const donationStatements = ref([])
+const donationCarryforwards = ref([])
+const showDonationCarryforwards = ref(false)
 const donationTypes = ref([])
+const donationMetadataError = ref('')
 const ifuStatements = ref([])
 const ifuFieldGroups = ref([])
 const loading = ref(true)
@@ -47,7 +51,8 @@ onBeforeUnmount(() => {
 
 const loadTaxEstimation = async (taxReturnId, generation) => {
   const requestGeneration = ++estimationGeneration
-  const isCurrent = () => generation === loadGeneration && requestGeneration === estimationGeneration
+  const isCurrent = () =>
+    generation === loadGeneration && requestGeneration === estimationGeneration
   estimationLoading.value = true
   estimationError.value = ''
   try {
@@ -79,7 +84,10 @@ const loadTaxReturn = async () => {
   family.value = null
   incomeStatements.value = []
   donationStatements.value = []
+  donationCarryforwards.value = []
+  showDonationCarryforwards.value = false
   donationTypes.value = []
+  donationMetadataError.value = ''
   ifuStatements.value = []
   ifuFieldGroups.value = []
   stockStatementCount.value = 0
@@ -120,7 +128,13 @@ const loadTaxReturn = async () => {
         ? axios.get(`/api/tax-returns/${taxReturnId}/donation-statements`)
         : Promise.resolve({ data: [] }),
       taxReturn.value.has_donation_statements
-        ? axios.get('/api/donation-types')
+        ? axios
+            .get('/api/donation-types', { params: { filing_year: taxReturn.value.year } })
+            .catch((error) => ({
+              data: [],
+              error:
+                error.response?.data?.error || 'Could not load donation rules. Reload to retry.',
+            }))
         : Promise.resolve({ data: [] }),
       taxReturn.value.has_investment_statements
         ? axios.get(`/api/tax-returns/${taxReturnId}/ifu-statements`)
@@ -137,6 +151,7 @@ const loadTaxReturn = async () => {
     incomeStatements.value = incomeStatementsResponse.data
     donationStatements.value = donationStatementsResponse.data
     donationTypes.value = donationTypesResponse.data
+    donationMetadataError.value = donationTypesResponse.error || ''
     ifuStatements.value = ifuStatementsResponse.data
     ifuFieldGroups.value = ifuFieldsResponse.data
     stockStatementCount.value = stockStatementsResponse.data.statements.length
@@ -320,12 +335,32 @@ const deleteIfuStatement = async (statement) => {
           />
         </TabsContent>
         <TabsContent value="donations" class="mt-0 focus-visible:outline-none">
+          <p v-if="donationMetadataError" class="mb-4 text-sm text-destructive" role="alert">
+            {{ donationMetadataError }}
+          </p>
           <DonationStatementsSection
             :statements="donationStatements"
             :donation-types="donationTypes"
+            :filing-year="taxReturn.year"
+            :carryforwards="donationCarryforwards"
+            :estimate="estimate"
+            :carryforward-open="showDonationCarryforwards"
+            @carryforward="showDonationCarryforwards = !showDonationCarryforwards"
             @add="openDonationStatementForm"
             @edit="editDonationStatement"
             @delete="deleteDonationStatement"
+          />
+          <DonationCarryforwards
+            v-if="taxReturn.has_donation_statements && donationTypes.length"
+            v-show="showDonationCarryforwards"
+            id="donation-carryforwards"
+            :key="taxReturn.id"
+            :tax-return-id="taxReturn.id"
+            :filing-year="taxReturn.year"
+            :estimate="estimate"
+            @loaded="donationCarryforwards = $event"
+            @done="showDonationCarryforwards = false"
+            @changed="stockStatementsSaved"
           />
         </TabsContent>
         <TabsContent value="investments" class="mt-0 focus-visible:outline-none">

@@ -90,7 +90,7 @@ const submit = async () => {
 
       <form class="space-y-4 py-4" @submit.prevent="submit">
         <div class="space-y-2">
-          <Label for="tax-return-year">Tax-return year *</Label>
+          <Label for="tax-return-year">Filing year *</Label>
           <Input
             id="tax-return-year"
             v-model.number="year"
@@ -99,6 +99,9 @@ const submit = async () => {
             required
           />
         </div>
+        <p class="text-sm text-muted-foreground">
+          Covers income and donations paid in {{ Number(year) - 1 }}.
+        </p>
         <div class="space-y-3">
           <p class="font-medium">Information groups</p>
           <label class="flex items-center gap-2"

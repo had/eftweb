@@ -1,4 +1,5 @@
 import * as numberFormat from '../src/lib/numberFormat.js'
+import * as donationHelpers from '../src/lib/donations.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { setImmediate } from 'node:timers/promises'
@@ -57,7 +58,7 @@ function mountDetail(t, getOverride = () => undefined) {
     return { estimate, estimationLoading, estimationError, loading, unavailable, taxReturn,
       incomeStatements, incomeStatementSaved, donationStatementSaved, ifuStatementSaved,
       deleteIncomeStatement, deleteDonationStatement, deleteIfuStatement, settingsSaved,
-      stockStatementsSaved }`,
+      stockStatementsSaved, showDonationCarryforwards, donationCarryforwards }`,
   )
   const view = scope.run(() => setup(
     Vue.computed, (callback) => { unmount = callback }, Vue.ref, Vue.watch,
@@ -135,6 +136,18 @@ test('estimation errors leave the return and its statements available', async (t
   assert.match(view.estimationError.value, /2026/)
 })
 
+test('unavailable donation rules do not hide the tax return or its saved statements', async (t) => {
+  const { view } = mountDetail(t, (url) => {
+    if (url === '/api/donation-types') return Promise.reject({
+      response: { data: { error: 'Donation estimation is unavailable for filing year 2098' } },
+    })
+    if (url.endsWith('/income-statements')) return { data: [{ id: 11 }] }
+  })
+  await flush()
+  assert.equal(view.unavailable.value, false)
+  assert.deepEqual(view.incomeStatements.value, [{ id: 11 }])
+})
+
 for (const outcome of ['success', 'failure']) {
   test(`an older estimate ${outcome} cannot overwrite the current load`, async (t) => {
     const old = deferred()
@@ -178,8 +191,21 @@ test('older statement responses cannot overwrite the current return', async (t) 
   assert.equal(view.loading.value, false)
 })
 
+test('carryforward panel starts closed and resets with balances when changing returns', async (t) => {
+  const { view, route } = mountDetail(t)
+  await flush()
+  assert.equal(view.showDonationCarryforwards.value, false)
+  view.showDonationCarryforwards.value = true
+  view.donationCarryforwards.value = [{ origin_income_year: 2023, amount: '100.00' }]
+  route.params.taxReturnId = '2'
+  await flush()
+  assert.equal(view.showDonationCarryforwards.value, false)
+  assert.deepEqual(view.donationCarryforwards.value, [])
+})
+
 const card = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('div', slots.default?.()) })
-const cards = { Card: card, CardContent: card, CardHeader: card, CardTitle: card }
+const button = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('button', slots.default?.()) })
+const cards = { Card: card, CardContent: card, CardHeader: card, CardTitle: card, Button: button }
 function compileComponent(descriptor, InfoTooltip, ProgressiveTaxRuler, tooltipComponents = reka) {
   const compiled = compileScript(descriptor, { id: 'summary-test', inlineTemplate: true }).content
   const code = compiled
@@ -187,6 +213,10 @@ function compileComponent(descriptor, InfoTooltip, ProgressiveTaxRuler, tooltipC
     (_, names) => `const {${names.replace(/ as /g, ': ')}} = Vue`)
   .replace(/^import \{([^}]+)\} from ["']@\/components\/ui\/card["']$/gm,
     (_, names) => `const {${names}} = cards`)
+  .replace(/^import \{([^}]+)\} from ["']@\/components\/ui\/button["']$/gm,
+    (_, names) => `const {${names}} = cards`)
+  .replace(/^import \{([^}]+)\} from ["']@\/lib\/donations.js["']$/gm,
+    (_, names) => `const {${names}} = donationHelpers`)
   .replace(/^import \{([^}]+)\} from ["']lucide-vue-next["']$/gm,
     (_, names) => `const {${names}} = icons`)
   .replace(/^import \{([^}]+)\} from ["']reka-ui["']$/gm,
@@ -196,11 +226,51 @@ function compileComponent(descriptor, InfoTooltip, ProgressiveTaxRuler, tooltipC
   .replace(/^import \{([^}]+)\} from ["']@\/lib\/numberFormat.js["']$/gm,
     (_, names) => `const {${names}} = numberFormat`)
   .replace('export default', 'return')
-  return new Function('Vue', 'cards', 'icons', 'reka', 'InfoTooltip', 'ProgressiveTaxRuler', 'numberFormat', code)(Vue, cards, icons, tooltipComponents, InfoTooltip, ProgressiveTaxRuler, numberFormat)
+  return new Function('Vue', 'cards', 'icons', 'reka', 'InfoTooltip', 'ProgressiveTaxRuler', 'numberFormat', 'donationHelpers', code)(Vue, cards, icons, tooltipComponents, InfoTooltip, ProgressiveTaxRuler, numberFormat, donationHelpers)
 }
 const InfoTooltip = compileComponent(readComponent('../src/components/InfoTooltip.vue'))
 const ProgressiveTaxRuler = compileComponent(readComponent('../src/components/tax-return-detail/ProgressiveTaxRuler.vue'))
 const Summary = compileComponent(readComponent('../src/components/tax-return-detail/TaxReturnSummary.vue'), InfoTooltip, ProgressiveTaxRuler)
+const DonationStatements = compileComponent(readComponent('../src/components/tax-return-detail/DonationStatementsSection.vue'))
+
+test('donations header places Add carryforward before Add donation statement without an empty summary', async () => {
+  const html = await renderToString(Vue.createSSRApp(DonationStatements, {
+    statements: [], donationTypes: [{ code: 'public_interest' }], filingYear: 2026,
+  }))
+  assert.ok(html.indexOf('Add carryforward') < html.indexOf('Add donation statement'))
+  assert.match(html, /aria-expanded="false" aria-controls="donation-carryforwards"/)
+  assert.doesNotMatch(html, /Carryforward summary/)
+})
+
+test('donations panel shows Edit carryforward and a used/remaining summary including expiry', async () => {
+  const html = await renderToString(Vue.createSSRApp(DonationStatements, {
+    statements: [], donationTypes: [{ code: 'public_interest' }], filingYear: 2026,
+    carryforwardOpen: true,
+    carryforwards: [{ origin_income_year: 2024, amount: '1000.00' }],
+    estimate: { donation_carryforwards: [
+      { origin_income_year: 2020, opening: 100, consumed: 0, remaining: 0, expiring: 100 },
+      { origin_income_year: 2024, opening: 900, consumed: 600, remaining: 300, expiring: 0 },
+      { origin_income_year: 2025, opening: 1000, consumed: 700, remaining: 300, expiring: 0 },
+    ] },
+  }))
+  assert.match(html, /Edit carryforward/)
+  assert.match(html, /aria-expanded="true"/)
+  assert.match(html, /Carryforwards used this year/)
+  assert.match(html, /Remaining for next year/)
+  assert.equal((html.match(/€600\.00/g) || []).length, 2)
+  assert.match(html, /Expiring unused/)
+  assert.match(html, /€100\.00/)
+})
+
+test('saved carryforwards stay editable when their tax usage is not available', async () => {
+  const html = await renderToString(Vue.createSSRApp(DonationStatements, {
+    statements: [], donationTypes: [{ code: 'public_interest' }], filingYear: 2026,
+    carryforwards: [{ origin_income_year: 2024, amount: '1000.00' }],
+  }))
+  assert.match(html, /Edit carryforward/)
+  assert.match(html, /Usage is unavailable/)
+  assert.doesNotMatch(html, /€0\.00/)
+})
 
 test('summary renders currency values including zero and the partial-estimate note', async () => {
   const html = await renderToString(Vue.createSSRApp(Summary, {
@@ -245,8 +315,8 @@ const detailedEstimate = {
     ],
   },
   donation_buckets: [
-    { rate: 0.75, donated: 1500, eligible: 1000, limit: 1000, reduction: 750, overflow: 500 },
-    { rate: 0.66, donated: 1500, eligible: 1500, limit: 10800, reduction: 990, overflow: 0 },
+    { id: 'aid_75', label: 'Aid in France and Europe', rate: 0.75, donated: 1500, eligible: 1000, limit: 1000, reduction: 750, overflow: 500 },
+    { id: 'general_66', label: 'General donations and carryforwards', rate: 0.66, donated: 1500, eligible: 1500, limit: 10800, reduction: 990, overflow: 0 },
   ],
   fiscal_advantages: { limit: 10000, used: 0, excess: 0 },
 }
@@ -275,12 +345,12 @@ test('expanded view shows bucket fill and tax contributions with accessible dona
   assert.match(html, /Current band/)
   assert.doesNotMatch(html, /<table/)
   assert.match(html, /aria-label="11% band, €11,600\.00 – €29,579\.00\. Income in band €17,979\.00\. Filled 100%\. Tax contribution €1,977\.69\."/)
-  assert.match(html, /aria-label="75% donation bucket" aria-valuenow="100"/)
+  assert.match(html, /aria-label="Aid in France and Europe donation bucket" aria-valuenow="100"/)
   assert.match(html, /aria-label="Annual tax advantage ceiling" aria-valuenow="0"/)
   assert.match(html, /aria-label="About progressive income tax"/)
   assert.match(html, /aria-label="About donation buckets"/)
   assert.match(html, /aria-label="About the annual tax advantage ceiling"/)
-  assert.doesNotMatch(html, /Only supported donations|Filled colours|Partial coverage|transferred to the 66% bucket/)
+  assert.doesNotMatch(html, /Only supported donations|Filled colours|Partial coverage/)
 })
 
 test('empty chart values and zero donation limits render without invalid widths', async () => {
@@ -294,7 +364,26 @@ test('empty chart values and zero donation limits render without invalid widths'
   estimate.donation_buckets[1].limit = 0
   const html = await renderToString(Vue.createSSRApp(Summary, { estimate }))
   assert.doesNotMatch(html, /NaN|Infinity|width:-/)
-  assert.match(html, /aria-label="66% donation bucket" aria-valuenow="0"/)
+  assert.match(html, /aria-label="General donations and carryforwards donation bucket" aria-valuenow="0"/)
+})
+
+test('independent 75% buckets and unused reductions render with distinct labels', async () => {
+  const estimate = structuredClone(detailedEstimate)
+  estimate.donation_buckets.splice(1, 0, {
+    id: 'heritage_75', label: 'Qualifying religious heritage', rate: 0.75,
+    donated: 1000, eligible: 1000, limit: 1000, reduction: 750, overflow: 0,
+  })
+  estimate.donation_summary = {
+    potential_reduction: 2490, applied_reduction: 2000, unused_reduction: 490,
+    political_excluded: 100,
+  }
+  const html = await renderToString(Vue.createSSRApp(Summary, { estimate }))
+  assert.match(html, /aria-label="Aid in France and Europe donation bucket"/)
+  assert.match(html, /aria-label="Qualifying religious heritage donation bucket"/)
+  assert.match(html, /Potential donation reduction: €2,490\.00/)
+  assert.match(html, /Applied against progressive tax: €2,000\.00/)
+  assert.match(html, /€490\.00 unused due to insufficient progressive tax/)
+  assert.match(html, /€100\.00 of party donations exceeds/)
 })
 
 test('top band is open ended and stale details stay hidden during loading or error', async () => {

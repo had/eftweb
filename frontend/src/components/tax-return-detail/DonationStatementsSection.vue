@@ -1,4 +1,6 @@
 <script setup>
+import { computed } from 'vue'
+import { carryforwardSummary, donationPeriod } from '@/lib/donations.js'
 import { formatCurrency } from '@/lib/numberFormat.js'
 import { Pencil, Trash2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
@@ -13,23 +15,74 @@ const props = defineProps({
     type: Array,
     required: true,
   },
+  filingYear: { type: Number, required: true },
+  carryforwards: { type: Array, default: () => [] },
+  estimate: { type: Object, default: null },
+  carryforwardOpen: Boolean,
 })
 
-defineEmits(['add', 'edit', 'delete'])
+defineEmits(['add', 'edit', 'delete', 'carryforward'])
+
+const summary = computed(() =>
+  carryforwardSummary(props.filingYear, props.estimate?.donation_carryforwards),
+)
+const hasOpeningCarryforwards = computed(
+  () =>
+    props.carryforwards.some((balance) => Number(balance.amount) > 0) || summary.value?.hasOpening,
+)
+const hasCarryforwards = computed(
+  () => hasOpeningCarryforwards.value || summary.value?.hasCarryforwards,
+)
 
 const donationTypeFor = (statement) =>
   props.donationTypes.find((type) => type.code === statement.donation_type)
-const formatAmount = (amount) =>
-  formatCurrency(amount)
+const periodFor = (statement) =>
+  donationPeriod(donationTypeFor(statement), statement.payment_period)
+const formatAmount = (amount) => (amount == null ? '—' : formatCurrency(amount))
 </script>
 
 <template>
   <Card class="w-full">
-    <CardHeader class="flex flex-row items-center justify-between gap-4">
+    <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-4">
       <CardTitle>Donation statements</CardTitle>
-      <Button @click="$emit('add')">Add donation statement</Button>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          :disabled="!donationTypes.length"
+          :aria-expanded="carryforwardOpen"
+          aria-controls="donation-carryforwards"
+          @click="$emit('carryforward')"
+          >{{ hasOpeningCarryforwards ? 'Edit carryforward' : 'Add carryforward' }}</Button
+        >
+        <Button :disabled="!donationTypes.length" @click="$emit('add')"
+          >Add donation statement</Button
+        >
+      </div>
     </CardHeader>
     <CardContent>
+      <div
+        v-if="hasCarryforwards"
+        class="mb-4 rounded-md bg-muted p-3 text-sm"
+        aria-label="Carryforward summary"
+      >
+        <dl class="flex flex-wrap gap-x-8 gap-y-3">
+          <div>
+            <dt class="text-muted-foreground">Carryforwards used this year</dt>
+            <dd class="font-medium tabular-nums">{{ formatAmount(summary?.used) }}</dd>
+          </div>
+          <div>
+            <dt class="text-muted-foreground">Remaining for next year</dt>
+            <dd class="font-medium tabular-nums">{{ formatAmount(summary?.remaining) }}</dd>
+          </div>
+          <div v-if="summary?.expiring > 0">
+            <dt class="text-muted-foreground">Expiring unused</dt>
+            <dd class="font-medium tabular-nums">{{ formatAmount(summary.expiring) }}</dd>
+          </div>
+        </dl>
+        <p v-if="!summary" class="mt-2 text-muted-foreground">
+          Usage is unavailable until the tax estimate loads.
+        </p>
+      </div>
       <div v-if="statements.length === 0" class="text-sm text-muted-foreground">
         No donation statements added yet.
       </div>
@@ -52,8 +105,14 @@ const formatAmount = (amount) =>
               </td>
               <td class="p-3 whitespace-nowrap">{{ formatAmount(statement.amount) }}</td>
               <td class="p-3 text-muted-foreground">
-                {{ donationTypeFor(statement)?.tax_reduction }} ·
-                {{ donationTypeFor(statement)?.tax_return_box }}
+                <template v-if="periodFor(statement)">
+                  {{ periodFor(statement).tax_reduction }} ·
+                  {{ periodFor(statement).tax_return_box || 'Box awaiting publication' }}
+                </template>
+                <span v-else>Rules unavailable</span>
+                <span v-if="donationTypeFor(statement)?.periods.length > 1" class="block text-xs">{{
+                  periodFor(statement)?.label
+                }}</span>
               </td>
               <td class="p-3">
                 <span class="flex justify-end gap-1"
@@ -61,6 +120,7 @@ const formatAmount = (amount) =>
                     variant="ghost"
                     size="icon"
                     aria-label="Edit donation statement"
+                    :disabled="!donationTypes.length"
                     @click="$emit('edit', statement)"
                     ><Pencil class="h-4 w-4" /></Button
                   ><Button

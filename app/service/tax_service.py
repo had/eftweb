@@ -2,9 +2,9 @@ from collections import defaultdict
 from decimal import Decimal
 
 from app import db
-from app.family.donation_types import DONATION_TYPES_BY_CODE
 from app.family.models import TaxReturn
 from easyfrenchtax import TaxField, TaxInfoFlag, TaxSimulator
+from easyfrenchtax.donations import DONATION_BOXES, donation_rules
 from easyfrenchtax.tax_simulator import tax_round, year_tax_parameters
 
 from .stock_tax import aggregate
@@ -17,7 +17,8 @@ class TaxEstimationError(Exception):
 
 
 def _prepare_tax_input(
-    family, income_statements, donation_statements, ifu_statements, capital_gain_statements=()
+    family, income_statements, donation_statements, ifu_statements, capital_gain_statements=(),
+    *, filing_year,
 ):
     """Aggregate supported statement amounts without querying or creating forms."""
     amounts = defaultdict(Decimal)
@@ -25,10 +26,7 @@ def _prepare_tax_input(
         "taxpayer1": TaxField.SALARY_1_1AJ,
         "taxpayer2": TaxField.SALARY_2_1BJ,
     }
-    donation_fields = {
-        "7UD": TaxField.CHARITY_DONATION_7UD,
-        "7UF": TaxField.CHARITY_DONATION_7UF,
-    }
+    donation_fields = {box: TaxField(f"charity_donation_{box}") for box in DONATION_BOXES}
     ifu_fields = {
         "box_2tr": TaxField.FIXED_INCOME_INTERESTS_2TR,
         "box_2bh": TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH,
@@ -40,9 +38,8 @@ def _prepare_tax_input(
             statement.known_employment_income or Decimal(0)
         )
     for statement in donation_statements:
-        box = DONATION_TYPES_BY_CODE[statement.donation_type]["tax_return_box"]
-        if box in donation_fields:
-            amounts[donation_fields[box]] += statement.amount or Decimal(0)
+        box = donation_rules(filing_year).box(statement.donation_type, statement.payment_period)
+        amounts[donation_fields[box]] += statement.amount or Decimal(0)
     for statement in ifu_statements:
         for attribute, field in ifu_fields.items():
             amounts[field] += getattr(statement, attribute) or Decimal(0)
@@ -96,18 +93,10 @@ def _calculation_details(simulator):
         )
         lower = upper
 
-    donation_75 = float(state[TaxField.CHARITY_DONATION_7UD])
-    donation_75_eligible = min(donation_75, 1000)
-    transferred = max(donation_75 - 1000, 0)
-    donation_66 = float(state[TaxField.CHARITY_DONATION_7UF]) + transferred
-    donation_66_limit = taxable_income * 0.2
-    # Match the library's whole-euro rounding of the 66% donation base.
-    donation_66_eligible = tax_round(min(donation_66, donation_66_limit))
-
     # The library's textual flag can be negative when donations exceed tax.
     # Use a nonnegative base so this meter never reports negative usage.
     tax_after_donations = max(
-        state[TaxField.TAX_BEFORE_REDUCTIONS] - state[TaxField.CHARITY_REDUCTION], 0
+        state[TaxField.TAX_BEFORE_REDUCTIONS] - state[TaxField.CHARITY_REDUCTION_APPLIED], 0
     )
     advantages = (
         min(state[TaxField.SME_SUBSCRIPTION_REDUCTION], tax_after_donations)
@@ -121,24 +110,9 @@ def _calculation_details(simulator):
             "brackets": brackets,
             "scale_tax": tax_round(scale_tax),
         },
-        "donation_buckets": [
-            {
-                "rate": 0.75,
-                "donated": donation_75,
-                "eligible": donation_75_eligible,
-                "limit": 1000,
-                "reduction": tax_round(donation_75_eligible * 0.75, 2),
-                "overflow": transferred,
-            },
-            {
-                "rate": 0.66,
-                "donated": donation_66,
-                "eligible": donation_66_eligible,
-                "limit": tax_round(donation_66_limit, 2),
-                "reduction": tax_round(donation_66_eligible * 0.66, 2),
-                "overflow": tax_round(max(donation_66 - donation_66_limit, 0), 2),
-            },
-        ],
+        "donation_buckets": simulator.donations["buckets"],
+        "donation_summary": simulator.donations["summary"],
+        "donation_carryforwards": simulator.donations["carryforwards"],
         "fiscal_advantages": {
             "limit": 10000,
             "used": tax_round(min(advantages, 10000), 2),
@@ -159,14 +133,22 @@ def estimate_tax(tax_return_id):
             f"Tax estimation is unavailable for filing year {tax_return.year}", 422
         )
 
-    tax_input = _prepare_tax_input(
-        tax_return.family,
-        tax_return.income_statements if tax_return.has_income_statements else [],
-        tax_return.donation_statements if tax_return.has_donation_statements else [],
-        tax_return.ifu_statements if tax_return.has_investment_statements else [],
-        tax_return.capital_gain_statements if tax_return.has_stock_statements else [],
-    )
-    simulator = TaxSimulator(tax_return.year, tax_input, debug=False)
+    try:
+        tax_input = _prepare_tax_input(
+            tax_return.family,
+            tax_return.income_statements if tax_return.has_income_statements else [],
+            tax_return.donation_statements if tax_return.has_donation_statements else [],
+            tax_return.ifu_statements if tax_return.has_investment_statements else [],
+            tax_return.capital_gain_statements if tax_return.has_stock_statements else [],
+            filing_year=tax_return.year,
+        )
+        balances = {
+            balance.origin_income_year: balance.amount
+            for balance in tax_return.donation_carryforwards
+        } if tax_return.has_donation_statements else {}
+        simulator = TaxSimulator(tax_return.year, tax_input, debug=False, donation_carryforwards=balances)
+    except ValueError as error:
+        raise TaxEstimationError(str(error), 422) from error
     tax_result = simulator.state
     return {
         "tax_result": {field.value: value for field, value in tax_result.items()},

@@ -121,73 +121,91 @@ const progressive = computed(() => props.estimate?.progressive_tax)
                     <h3 class="text-sm font-semibold">Donation buckets</h3>
                     <InfoTooltip label="About donation buckets">
                       <p>
-                        Only supported donations in boxes 7UD and 7UF are included. Calculated
-                        reductions may be limited by the tax due.
+                        France and European aid share one 75% ceiling. Qualifying religious heritage
+                        has a separate ceiling. Excess transfers to the general 66% bucket, limited
+                        to 20% of taxable income.
                       </p>
                       <p>
-                        75% bucket: 7UD · people in need ·
-                        {{
-                          formatNumber(1000, {
-                            style: 'currency',
-                            currency: 'EUR',
-                            maximumFractionDigits: 0,
-                          })
-                        }}
-                        ceiling.
+                        Prior-year balances use the 66% capacity oldest first. Excess eligible
+                        donations can carry forward for five years. Unused tax reduction due to
+                        insufficient tax cannot.
                       </p>
-                      <p>66% bucket: 7UF + overflow from 7UD · ceiling of 20% of taxable income.</p>
-                      <p
-                        v-for="bucket in estimate.donation_buckets.filter(
-                          (bucket) => bucket.overflow > 0,
-                        )"
-                        :key="bucket.rate"
-                      >
-                        {{ formatAmount(bucket.overflow) }}
-                        {{
-                          bucket.rate === 0.75
-                            ? 'transferred to the 66% bucket.'
-                            : "above the 66% bucket's limit; excluded from the estimate."
-                        }}
+                      <p>
+                        Reductions apply only to progressive income tax, not flat-rate investment
+                        tax. Donation reductions do not use the annual €10,000 fiscal-advantages
+                        ceiling. Bases and the combined reduction are rounded to whole euros.
                       </p>
                     </InfoTooltip>
                   </div>
-                  <div class="grid gap-6 lg:grid-cols-2">
+                  <div class="grid gap-6 lg:grid-cols-3">
                     <div
                       v-for="bucket in estimate.donation_buckets"
-                      :key="bucket.rate"
+                      :key="bucket.id"
                       class="space-y-2"
                     >
                       <div class="flex flex-wrap justify-between gap-2 text-sm">
-                        <h4 class="font-medium">{{ formatRate(bucket.rate) }} reduction</h4>
+                        <h4 class="font-medium">
+                          {{ bucket.label }} · {{ formatRate(bucket.rate) }}
+                        </h4>
                         <span class="tabular-nums"
-                          >{{ formatAmount(Math.min(bucket.donated, bucket.limit)) }} /
+                          >{{ formatAmount(bucket.eligible) }} /
                           {{ formatAmount(bucket.limit) }}</span
                         >
                       </div>
                       <div
                         role="progressbar"
-                        :aria-label="`${formatRate(bucket.rate)} donation bucket`"
-                        :aria-valuenow="fill(bucket.donated, bucket.limit)"
+                        :aria-label="`${bucket.label} donation bucket`"
+                        :aria-valuenow="fill(bucket.eligible, bucket.limit)"
                         aria-valuemin="0"
                         aria-valuemax="100"
-                        :aria-valuetext="`${formatAmount(bucket.donated)} donated; ${formatAmount(bucket.limit)} limit`"
+                        :aria-valuetext="`${formatAmount(bucket.eligible)} eligible; ${formatAmount(bucket.limit)} limit`"
                         class="h-3 overflow-hidden rounded-full bg-muted"
                       >
                         <div
                           class="h-full rounded-full"
                           :style="{
-                            width: `${fill(bucket.donated, bucket.limit)}%`,
+                            width: `${fill(bucket.eligible, bucket.limit)}%`,
                             backgroundColor: bucket.rate === 0.75 ? colors[0] : colors[1],
                           }"
                         />
                       </div>
                       <p class="text-sm">
-                        Calculated reduction:
+                        Calculated reduction before final rounding:
                         <span class="font-medium tabular-nums">{{
                           formatAmount(bucket.reduction)
                         }}</span>
                       </p>
+                      <p v-if="bucket.overflow > 0" class="text-sm text-muted-foreground">
+                        {{ formatAmount(bucket.overflow) }}
+                        {{
+                          bucket.rate === 0.75
+                            ? 'transferred to the 66% bucket.'
+                            : 'above this year’s income limit; see carryforward usage and expiry.'
+                        }}
+                      </p>
                     </div>
+                  </div>
+                  <div
+                    v-if="estimate.donation_summary"
+                    class="rounded-md bg-muted p-3 text-sm space-y-1"
+                  >
+                    <p>
+                      Potential donation reduction:
+                      {{ formatAmount(estimate.donation_summary.potential_reduction) }}
+                    </p>
+                    <p>
+                      Applied against progressive tax:
+                      {{ formatAmount(estimate.donation_summary.applied_reduction) }}
+                    </p>
+                    <p v-if="estimate.donation_summary.unused_reduction > 0">
+                      {{ formatAmount(estimate.donation_summary.unused_reduction) }} unused due to
+                      insufficient progressive tax; this is not refundable or carried forward.
+                    </p>
+                    <p v-if="estimate.donation_summary.political_excluded > 0">
+                      {{ formatAmount(estimate.donation_summary.political_excluded) }} of party
+                      donations exceeds the €15,000 household tax-base cap and is excluded without
+                      carryforward.
+                    </p>
                   </div>
                 </section>
 

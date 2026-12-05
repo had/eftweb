@@ -3,6 +3,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
 from typing import Any
 
+from .donations import DONATION_BOXES, calculate_donations
+
 
 class TaxInfoFlag(Enum):
     FEE_REBATE_INCOME_1 = "[1] Hit ceiling for fees rebate on income"
@@ -65,6 +67,12 @@ class TaxField(Enum):
     CHILDREN_DAYCARE_FEES_7GG = "children_daycare_fees_7GG"
     CHARITY_DONATION_7UD = "charity_donation_7UD"
     CHARITY_DONATION_7UF = "charity_donation_7UF"
+    CHARITY_DONATION_7VA = "charity_donation_7VA"
+    CHARITY_DONATION_7VC = "charity_donation_7VC"
+    CHARITY_DONATION_7UH = "charity_donation_7UH"
+    CHARITY_DONATION_7UJ = "charity_donation_7UJ"
+    CHARITY_DONATION_7UQ = "charity_donation_7UQ"
+    CHARITY_DONATION_7VM = "charity_donation_7VM"
     # Intermediate results
     NB_CHILDREN_LT_6YO = "nb_children_lt_6yo"
     RENTAL_INCOME_RESULT = "rental_income_result"
@@ -77,6 +85,7 @@ class TaxField(Enum):
     SIMPLE_TAX_RIGHT = "simple_tax_right"
     TAX_BEFORE_REDUCTIONS = "tax_before_reductions"
     CHARITY_REDUCTION = "charity_reduction"
+    CHARITY_REDUCTION_APPLIED = "charity_reduction_applied"
     SME_SUBSCRIPTION_REDUCTION = "sme_subscription_reduction"
     CHILDREN_DAYCARE_TAXCREDIT = "children_daycare_taxcredit"
     HOME_SERVICES_TAXCREDIT = "home_services_taxcredit"
@@ -154,7 +163,8 @@ class TaxSimulator:
     debug: bool
     state: dict[TaxField, Any]
 
-    def __init__(self, statement_year: int, tax_input: dict[TaxField, Any], debug: bool = False):
+    def __init__(self, statement_year: int, tax_input: dict[TaxField, Any], debug: bool = False,
+                 *, donation_carryforwards=None):
         if statement_year in year_tax_parameters:
             self.parameters = year_tax_parameters[statement_year]
         else:
@@ -164,6 +174,7 @@ class TaxSimulator:
         self.debug = debug
         self.state = defaultdict(int, tax_input)
         self.state[TaxField.YEAR] = statement_year
+        self.donation_carryforwards = donation_carryforwards
         self.process_family_information()
         self.compute_rental_income()
         self.compute_furnished_rentals()
@@ -376,24 +387,19 @@ class TaxSimulator:
     # * donations (7UD)
     # * PME capital subscription (7CF, 7CH)
     def compute_tax_reductions(self):
-        # See:
-        # https://www.impots.gouv.fr/portail/particulier/questions/jai-fait-des-dons-une-association-que-puis-je-deduire
-        # 75% reduction for "Dons aux organismes d'aide aux personnes en difficulté", up to a ceiling ...
-        charity_donation_7ud = self.state[TaxField.CHARITY_DONATION_7UD]
-        capped_or_not = " (capped)" if charity_donation_7ud > 1000 else ""
-        charity_donation_75p = min(charity_donation_7ud, 1000)
-        self.flags[TaxInfoFlag.CHARITY_75P] = f"{charity_donation_75p}€{capped_or_not}"
-        charity_donation_reduction_75p = charity_donation_75p * 0.75
-        # ... then 66% for the rest, plus the "Dons aux organismes d'intérêt général", up to 20% of the taxable income
-        charity_donation_7uf = self.state[TaxField.CHARITY_DONATION_7UF]
-        donation_leftover = charity_donation_7uf + max(charity_donation_7ud - 1000, 0)
-        taxable_income = max(self.state[TaxField.TAXABLE_INCOME], 0)
-        capped_or_not = " (capped)" if donation_leftover > taxable_income * 0.20 else ""
-        charity_donation_66p = tax_round(min(donation_leftover, taxable_income * 0.20))
-        charity_donation_reduction_66p = charity_donation_66p * 0.66
-        self.flags[TaxInfoFlag.CHARITY_66P] = f"{int(charity_donation_66p)}€{capped_or_not}"
-        # Total reduction
-        self.state[TaxField.CHARITY_REDUCTION] = charity_donation_reduction_75p + charity_donation_reduction_66p
+        self.donations = calculate_donations(
+            self.state[TaxField.YEAR],
+            {box: self.state[TaxField(f"charity_donation_{box}")] for box in DONATION_BOXES},
+            self.state[TaxField.TAXABLE_INCOME],
+            self.state[TaxField.SIMPLE_TAX_RIGHT],
+            self.donation_carryforwards,
+        )
+        self.state[TaxField.CHARITY_REDUCTION] = self.donations["summary"]["potential_reduction"]
+        self.state[TaxField.CHARITY_REDUCTION_APPLIED] = self.donations["summary"]["applied_reduction"]
+        eligible_75 = sum(b["eligible"] for b in self.donations["buckets"] if b["rate"] == 0.75)
+        eligible_66 = self.donations["buckets"][-1]["eligible"]
+        self.flags[TaxInfoFlag.CHARITY_75P] = f"{eligible_75}€"
+        self.flags[TaxInfoFlag.CHARITY_66P] = f"{eligible_66}€"
 
         # Subscription to PME capital: in 2020 there are 2 segments: before and after Aug.10th (with different reduction
         # rates). See:
@@ -452,7 +458,7 @@ class TaxSimulator:
         # Tax reductions and credits are in part capped ("Plafonnement des niches fiscales")
         # https://www.service-public.fr/particuliers/vosdroits/F31179
         all_taxes_before_capping = self.state[TaxField.TAX_BEFORE_REDUCTIONS] \
-                                   - self.state[TaxField.CHARITY_REDUCTION]
+                                   - self.state[TaxField.CHARITY_REDUCTION_APPLIED]
         taxes_with_reduction_before_capping = all_taxes_before_capping - self.state[TaxField.SME_SUBSCRIPTION_REDUCTION]
         partial_taxes_2 = max(taxes_with_reduction_before_capping, 0) - self.state[TaxField.CHILDREN_DAYCARE_TAXCREDIT]\
             - self.state[TaxField.HOME_SERVICES_TAXCREDIT]

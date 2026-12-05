@@ -14,7 +14,12 @@ defineEmits(['edit-settings'])
 
 <template>
   <div class="mb-8 flex items-center justify-between gap-4">
-    <h1 class="text-3xl font-bold">Tax return {{ year }}</h1>
+    <div>
+      <h1 class="text-3xl font-bold">Tax return {{ year }}</h1>
+      <p class="mt-1 text-sm text-muted-foreground">
+        Filing year {{ year }} · income and donations paid in {{ Number(year) - 1 }}
+      </p>
+    </div>
     <Button
       variant="outline"
       size="icon"

@@ -9,17 +9,13 @@ behavior without assigning priorities or specifying future tax rules.
 
 ## Inputs excluded from estimates
 
-These 13 inputs are saved but are not passed to the tax engine by the current
+These 9 inputs are saved but are not passed to the tax engine by the current
 estimation service.
 
 | Area | Element | Tax box | Current support | Missing behavior |
 | --- | --- | --- | --- | --- |
 | Employment | Income tax withheld | — | Saved; excluded from estimates | Account for salary tax already withheld when calculating the remaining balance. |
 | Employment | Supplementary pension contributions | — | Saved; excluded from estimates | Clarify the contribution type and map it to the appropriate tax treatment; see the pension note below. |
-| Donations | Preservation of religious heritage | 7UJ | Saved; no engine input or calculation | Calculate the corresponding donation reduction and limits. |
-| Donations | European organizations helping people in need | 7VA | Saved; no engine input or calculation | Calculate the corresponding donation reduction and limits. |
-| Donations | European public-interest organizations | 7VC | Saved; no engine input or calculation | Calculate the corresponding donation reduction and limits. |
-| Donations | Political party donations and membership contributions | 7UH | Saved; no engine input or calculation | Calculate the corresponding reduction and contribution limits. |
 | Investments | Participatory-loan and minibond interest | 2TT | Saved; no engine input or calculation | Include this interest in the relevant income and tax calculations. |
 | Investments | Dividends eligible for the 40% allowance when the progressive scale is selected | 2DC | Saved; no engine input or calculation | Calculate dividend taxation, including treatment under the progressive option. |
 | Investments | Income already subject to social contributions, without deductible CSG | 2CG | Saved; no engine input or calculation | Account for social contributions already paid on the relevant income. |
@@ -27,6 +23,15 @@ estimation service.
 | Life insurance | Proceeds subject to 7.5% final withholding | 2DH | Saved; no engine input or calculation | Calculate the corresponding life-insurance treatment. |
 | Life insurance | Proceeds from contracts under eight years, for contributions made before 27 September 2017 | 2YY | Saved; no engine input or calculation | Calculate the corresponding life-insurance treatment. |
 | Life insurance | Proceeds from contracts under eight years, for contributions made from 27 September 2017 | 2ZZ | Saved; no engine input or calculation | Calculate the corresponding life-insurance treatment. |
+
+## Implemented donation support
+
+The four previously missing donation categories are now included in estimates
+for filing years 2021–2027, alongside payment periods, shared limits, transfers
+between buckets, and manually entered five-year carryforwards. See
+[donation rules and usage](../donations.md). Per-person political payment limits
+are explained but not validated; carryforwards are not linked automatically
+between returns. Other exceptional donation schemes remain outside this scope.
 
 ## Partially supported inputs
 

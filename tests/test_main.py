@@ -377,10 +377,10 @@ def test_income_statement_model_cascades_with_tax_return(app):
 
 def test_donation_statements_are_validated_and_support_crud(app):
     client = app.test_client()
-    donation_types = client.get("/api/donation-types")
+    donation_types = client.get("/api/donation-types?filing_year=2026")
     assert donation_types.status_code == 200
     assert len(donation_types.get_json()) == 7
-    assert next(donation_type for donation_type in donation_types.get_json() if donation_type["code"] == "people_in_need")["ceiling"] == 1000
+    assert next(donation_type for donation_type in donation_types.get_json() if donation_type["code"] == "people_in_need")["periods"][0]["ceiling"] == 1000
 
     family = client.post("/api/families", json=family_payload()).get_json()
     tax_return = client.post(
@@ -421,7 +421,7 @@ def test_donation_statements_are_validated_and_support_crud(app):
     assert client.post(
         endpoint,
         json={"name": "Shelter", "amount": 101, "donation_type": "people_in_need"},
-    ).status_code == 400
+    ).status_code == 201
 
     updated = client.put(
         f"/api/donation-statements/{created.get_json()['id']}",

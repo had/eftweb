@@ -14,6 +14,14 @@ It uses flask and bootstrap - I'm learning these 2 frameworks as I code, so expe
 
 `FLASK_APP=app.py FLASK_ENV=development flask run`
 
+## Database updates
+
+Apply migrations before starting an updated backend:
+`FLASK_APP=launcher.py uv run flask db upgrade`.
+The donation migration adds payment periods and manual carryforward balances;
+existing donations whose period affects tax treatment default to the earlier
+period. Back up an existing database before applying schema updates.
+
 ## Tax estimation parameters
 
 At startup, the backend loads [app/tax_parameters.toml](app/tax_parameters.toml)

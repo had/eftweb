@@ -176,6 +176,10 @@ class TaxReturn(db.Model):
         cascade="all, delete-orphan",
         order_by="DonationStatement.id",
     )
+    donation_carryforwards = db.relationship(
+        "DonationCarryforward", back_populates="tax_return", cascade="all, delete-orphan",
+        order_by="DonationCarryforward.origin_income_year",
+    )
     ifu_statements = db.relationship(
         "IfuStatement",
         back_populates="tax_return",
@@ -265,6 +269,7 @@ class DonationStatement(db.Model):
     name = db.Column(db.String(255), nullable=False)
     amount = db.Column(db.Numeric(12, 2), nullable=False)
     donation_type = db.Column(db.String(32), nullable=False)
+    payment_period = db.Column(db.String(16), nullable=False, default="annual")
 
     tax_return = db.relationship("TaxReturn", back_populates="donation_statements")
 
@@ -275,7 +280,26 @@ class DonationStatement(db.Model):
             "name": self.name,
             "amount": IncomeStatement.amount_to_dict(self.amount),
             "donation_type": self.donation_type,
+            "payment_period": self.payment_period,
         }
+
+
+class DonationCarryforward(db.Model):
+    __tablename__ = "donation_carryforwards"
+    __table_args__ = (
+        db.UniqueConstraint("tax_return_id", "origin_income_year", name="uq_donation_carryforward_origin"),
+        db.CheckConstraint("amount >= 0", name="ck_donation_carryforward_amount"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    tax_return_id = db.Column(db.Integer, db.ForeignKey("tax_returns.id", ondelete="CASCADE"), nullable=False)
+    origin_income_year = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    tax_return = db.relationship("TaxReturn", back_populates="donation_carryforwards")
+
+    def to_dict(self):
+        return {"origin_income_year": self.origin_income_year,
+                "amount": IncomeStatement.amount_to_dict(self.amount)}
 
 
 class IfuStatement(db.Model):

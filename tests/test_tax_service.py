@@ -70,11 +70,15 @@ def test_prepare_tax_input_aggregates_supported_fields_and_household():
         IfuStatement(box_2tr=Decimal("20.20"), box_2bh=None, box_2ck=Decimal("4.40")),
     ]
 
-    assert _prepare_tax_input(family, incomes, donations, ifus) == {
+    assert _prepare_tax_input(family, incomes, donations, ifus, filing_year=2025) == {
         TaxField.SALARY_1_1AJ: 300.30,
         TaxField.SALARY_2_1BJ: 400.45,
         TaxField.CHARITY_DONATION_7UD: 50.30,
         TaxField.CHARITY_DONATION_7UF: 90.70,
+        TaxField.CHARITY_DONATION_7UJ: 500,
+        TaxField.CHARITY_DONATION_7VA: 500,
+        TaxField.CHARITY_DONATION_7VC: 500,
+        TaxField.CHARITY_DONATION_7UH: 500,
         TaxField.FIXED_INCOME_INTERESTS_2TR: 30.30,
         TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH: 2.20,
         TaxField.INTEREST_TAX_ALREADY_PAID_2CK: 7.70,
@@ -86,7 +90,7 @@ def test_prepare_tax_input_aggregates_supported_fields_and_household():
 
 
 def test_prepare_tax_input_handles_empty_single_household():
-    assert _prepare_tax_input(Family(), [], [], []) == {
+    assert _prepare_tax_input(Family(), [], [], [], filing_year=2025) == {
         TaxField.MARRIED: False,
         TaxField.NB_CHILDREN: 0,
     }
@@ -245,7 +249,7 @@ def test_empty_income_has_no_negative_chart_values():
     details = _calculation_details(TaxSimulator(2025, {}))
     assert details["progressive_tax"]["taxable_income"] == 0
     assert all(band["income"] == 0 for band in details["progressive_tax"]["brackets"])
-    assert details["donation_buckets"][1]["limit"] == 0
+    assert details["donation_buckets"][-1]["limit"] == 0
     assert details["fiscal_advantages"]["used"] == 0
 
 
@@ -254,7 +258,7 @@ def test_donations_without_taxable_income_have_no_66_percent_capacity():
         TaxField.CHARITY_DONATION_7UD: 1500, TaxField.CHARITY_DONATION_7UF: 100,
     })
     details = _calculation_details(simulator)
-    second = details["donation_buckets"][1]
+    second = details["donation_buckets"][-1]
     assert second["donated"] == 600
     assert second["eligible"] == second["limit"] == second["reduction"] == 0
     assert second["overflow"] == 600
@@ -268,9 +272,9 @@ def test_donation_overflow_and_limits_match_simulator_without_using_global_ceili
         TaxField.CHARITY_DONATION_7UF: 20000,
     })
     details = _calculation_details(simulator)
-    first, second = details["donation_buckets"]
-    assert first == {"rate": 0.75, "donated": 2000, "eligible": 1000, "limit": 1000, "reduction": 750, "overflow": 1000}
-    assert second == {"rate": 0.66, "donated": 21000, "eligible": 3600, "limit": 3600, "reduction": 2376, "overflow": 17400}
+    first, _, second = details["donation_buckets"]
+    assert {key: first[key] for key in ("rate", "donated", "eligible", "limit", "reduction", "overflow")} == {"rate": 0.75, "donated": 2000, "eligible": 1000, "limit": 1000, "reduction": 750, "overflow": 1000}
+    assert {key: second[key] for key in ("rate", "donated", "eligible", "limit", "reduction", "overflow")} == {"rate": 0.66, "donated": 21000, "eligible": 3600, "limit": 3600, "reduction": 2376, "overflow": 17400}
     assert first["reduction"] + second["reduction"] == simulator.state[TaxField.CHARITY_REDUCTION]
     assert details["fiscal_advantages"] == {"limit": 10000, "used": 0, "excess": 0}
 
@@ -279,9 +283,9 @@ def test_donation_details_preserve_simulator_rounding():
     simulator = TaxSimulator(2025, {
         TaxField.SALARY_1_1AJ: 60000, TaxField.CHARITY_DONATION_7UF: 100.5,
     })
-    second = _calculation_details(simulator)["donation_buckets"][1]
+    second = _calculation_details(simulator)["donation_buckets"][-1]
     assert second["eligible"] == 101
-    assert second["reduction"] == pytest.approx(simulator.state[TaxField.CHARITY_REDUCTION])
+    assert round(second["reduction"]) == simulator.state[TaxField.CHARITY_REDUCTION]
 
 
 def test_global_advantage_usage_is_capped_and_excludes_donations():
