@@ -4,6 +4,9 @@ from enum import Enum
 from typing import Any
 
 from .donations import DONATION_BOXES, calculate_donations
+from .income_tax import calculate_income_tax, cap_family_quotient
+from .rental_income import calculate_furnished_rental_income, calculate_rental_income
+from .tax_credits import calculate_daycare_credit, calculate_home_services_credit
 
 
 class TaxInfoFlag(Enum):
@@ -213,60 +216,23 @@ class TaxSimulator:
             self.state[TaxField.NB_CHILDREN_LT_6YO] = nb_children_lt_6yo
 
     def compute_rental_income(self):
-        # French tax system considers only non-furnished apartments to be "rental income". Furnished apartments are
-        # part of commercial incomes (BIC in the tax system, for "bénéfices industriels et commerciaux").
-        #
-        # Net rental income can be determined in 2 ways, a simplified reporting (subject to eligibility criteria) or the
-        # default reporting. The simplified tax regime ("micro-foncier") of reporting requires income to be less than a
-        # ceiling (15'000€ so far), and having no special deduction plans. Otherwise, by default, the "régime réel"
-        # requires to compute the net result and in case it's negative, split charges between what's eligible for global
-        # income deduction vs. what is to be deduced from future rental income (can be carried over for 10 years).
-        # These 2 ways are mutually exclusive, so the code raises exceptions here.
-        # Sources: https://www.impots.gouv.fr/particulier/location-vide-de-meubles
-        #          https://www.impots.gouv.fr/particulier/questions/je-mets-en-location-un-logement-vide-comment-declarer-les-loyers-percus
-        #          https://www.impots.gouv.fr/sites/default/files/media/3_Documentation/depliants/nid_4009_gp_172.pdf
-        # NOT SUPPORTED: income from foreign countries (4BK and 4BL)
-
-        simplified_income_reporting = self.state[TaxField.SIMPLIFIED_RENTAL_INCOME_4BE]
-        net_profit = self.state[TaxField.REAL_RENTAL_PROFIT_4BA]
-        deficit = self.state[TaxField.REAL_RENTAL_INCOME_DEFICIT_4BB]
-        global_deficit = self.state[TaxField.RENTAL_INCOME_GLOBAL_DEFICIT_4BC]
-        previous_deficit = self.state[TaxField.PREVIOUS_RENTAL_INCOME_DEFICIT_4BD]
-
-        if simplified_income_reporting:
-            if net_profit or deficit or global_deficit or previous_deficit:
-                raise Exception("The simplified rental income reporting (4BE) cannot be combined with the default "
-                                "rental income reporting (4BA 4BB 4BC)")
-            if simplified_income_reporting > 15000:
-                raise Exception("Simplified rental income reporting (4BE) cannot exceed 15'000€")
-            final_net_profit = simplified_income_reporting * 0.7  # 30% rebate automatically applied
-            final_deficit_carryover = 0
-        elif net_profit:
-            if deficit or global_deficit:
-                raise Exception(
-                    "Rental profit reporting (4BA) cannot be combined with rental deficit reporting(4BB 4BC)")
-            final_net_profit = max(net_profit - previous_deficit, 0)
-            final_deficit_carryover = max(0, previous_deficit - net_profit)
-        else:
-            if global_deficit > 10700:
-                raise Exception("Rental deficit for global deduction (4BC) cannot exceed 10'700€")
-            final_net_profit = -global_deficit
-            final_deficit_carryover = deficit + previous_deficit
-
-        self.state[TaxField.RENTAL_INCOME_RESULT] = final_net_profit
-        if final_deficit_carryover:
-            self.state[TaxField.RENTAL_DEFICIT_CARRYOVER] = final_deficit_carryover
-            self.flags[TaxInfoFlag.RENTAL_DEFICIT_CARRYOVER] = f"{final_deficit_carryover}€"
+        result = calculate_rental_income(
+            self.state[TaxField.SIMPLIFIED_RENTAL_INCOME_4BE],
+            self.state[TaxField.REAL_RENTAL_PROFIT_4BA],
+            self.state[TaxField.REAL_RENTAL_INCOME_DEFICIT_4BB],
+            self.state[TaxField.RENTAL_INCOME_GLOBAL_DEFICIT_4BC],
+            self.state[TaxField.PREVIOUS_RENTAL_INCOME_DEFICIT_4BD],
+        )
+        self.state[TaxField.RENTAL_INCOME_RESULT] = result.taxable_income
+        if result.deficit_carryover:
+            self.state[TaxField.RENTAL_DEFICIT_CARRYOVER] = result.deficit_carryover
+            self.flags[TaxInfoFlag.RENTAL_DEFICIT_CARRYOVER] = f"{result.deficit_carryover}€"
 
     def compute_furnished_rentals(self):
-        # This corresponds to "Non-professional furnished rentals" (LMNP in French, for "Location meublées non
-        # professionnelles"). Only "micro" incomes are supported (i.e. less than 72'600€ income per year). More details:
-        # https://www.impots.gouv.fr/sites/default/files/media/1_metier/1_particulier/EV/1_declarer/141_autres_revenus/eco-collabo-fiscal-logement-meuble.pdf
         incomes = self.state[TaxField.LMNP_MICRO_INCOME_1_5ND] \
                   + self.state[TaxField.LMNP_MICRO_INCOME_2_5OD] \
                   + self.state[TaxField.LMNP_MICRO_INCOME_3_5PD]
-        incomes_rebate = max(incomes * 0.5, 305)  # minimum rebate is 305e
-        self.state[TaxField.TAXABLE_LMNP_INCOME] = max(incomes - incomes_rebate, 0)
+        self.state[TaxField.TAXABLE_LMNP_INCOME] = calculate_furnished_rental_income(incomes)
 
     def compute_agricultural_income(self):
         # IMPORTANT: these 3 fields about woodcut income (5HD/5ID/5JD) are very poory explained. The decision to gather
@@ -325,37 +291,14 @@ class TaxSimulator:
                                                            0)
 
     def _compute_income_tax(self, household_shares):
-        # https://www.service-public.fr/particuliers/vosdroits/F1419
-        slices_thresholds = self.parameters.slices_thresholds
-        slices_rates = self.parameters.slices_rates
-        taxable_income = self.state[TaxField.TAXABLE_INCOME]
-        thresholds = [t * household_shares for t in
-                      slices_thresholds]  # scale thresholds to the number of people in the household
-        self.maybe_print("Thresholds: ", thresholds)
-        self.maybe_print("Shares: ", household_shares)
-        tax = 0
-        income_accounted_for = thresholds[0]
-        bucket_n = 0
-        marginal_tax_rate = 0
-        while (taxable_income > income_accounted_for) and (bucket_n < len(thresholds) - 1):
-            self.maybe_print("Accounted for: ", income_accounted_for)
-            self.maybe_print("In bucket ", bucket_n)
-            bucket_amount = thresholds[bucket_n + 1] - thresholds[bucket_n]
-            self.maybe_print("Bucket amount: ", bucket_amount)
-            bucket_tax = slices_rates[bucket_n] * min(bucket_amount, taxable_income - income_accounted_for)
-            marginal_tax_rate = slices_rates[bucket_n]
-            self.maybe_print("Bucket tax: ", bucket_tax)
-            tax += bucket_tax
-            self.maybe_print("Tax now: ", tax)
-            income_accounted_for = thresholds[bucket_n + 1]
-            bucket_n += 1
-        if taxable_income > income_accounted_for:
-            self.maybe_print("We're in the last slice")
-            # we're in the last bucket, we apply the last rate to the rest of the income
-            tax += slices_rates[-1] * (taxable_income - income_accounted_for)
-            marginal_tax_rate = slices_rates[-1]
-        self.maybe_print("Total tax before reductions: ", tax)
-        return tax, marginal_tax_rate
+        result = calculate_income_tax(
+            self.state[TaxField.TAXABLE_INCOME],
+            household_shares,
+            self.parameters.slices_thresholds,
+            self.parameters.slices_rates,
+            trace=self.maybe_print,
+        )
+        return result.tax, result.marginal_tax_rate
 
     # computes the actual progressive tax
     def compute_tax_before_reductions(self):
@@ -365,21 +308,17 @@ class TaxSimulator:
         self.flags[TaxInfoFlag.MARGINAL_TAX_RATE] = f"{round(marginal_tax_rate * 100)}%"
         household_shares_without_family_quotient = 2 if self.state[TaxField.MARRIED] else 1
         tax_without_family_quotient, _ = self._compute_income_tax(household_shares_without_family_quotient)
-        # apply capping of the family quotient benefices, see
-        # https://www.economie.gouv.fr/particuliers/quotient-familial
-        family_quotient_benefices = tax_without_family_quotient - tax_with_family_quotient
-        family_quotient_benefices_capping = capping_parameter * (
-                (household_shares - household_shares_without_family_quotient) * 2)
-        self.maybe_print("Family quotient benefices: ", family_quotient_benefices, "  ;  Capped to: ",
-                         family_quotient_benefices_capping)
-        if family_quotient_benefices > family_quotient_benefices_capping:
-            additional_taxes = family_quotient_benefices - family_quotient_benefices_capping
-            self.flags[
-                TaxInfoFlag.FAMILY_QUOTIENT_CAPPING] = f"tax += {tax_round(additional_taxes, 2)}€"
-            final_income_tax = tax_without_family_quotient - family_quotient_benefices_capping
-        else:
-            final_income_tax = tax_with_family_quotient
-        self.state[TaxField.SIMPLE_TAX_RIGHT] = tax_round(final_income_tax)  # "Droits simples" in French
+        result = cap_family_quotient(
+            tax_with_family_quotient,
+            tax_without_family_quotient,
+            household_shares,
+            household_shares_without_family_quotient,
+            capping_parameter,
+            trace=self.maybe_print,
+        )
+        if result.additional_tax is not None:
+            self.flags[TaxInfoFlag.FAMILY_QUOTIENT_CAPPING] = f"tax += {tax_round(result.additional_tax, 2)}€"
+        self.state[TaxField.SIMPLE_TAX_RIGHT] = tax_round(result.tax)  # "Droits simples" in French
         self.state[TaxField.TAX_BEFORE_REDUCTIONS] = self.state[TaxField.SIMPLE_TAX_RIGHT] + self.state[
             TaxField.INVESTMENT_INCOME_TAX]
 
@@ -412,43 +351,36 @@ class TaxSimulator:
             + pme_capital_subscription_after * 0.25
 
     def compute_tax_credits(self):
-        # Daycare fees, capped & rated at 50%. See:
-        # https://www.impots.gouv.fr/portail/particulier/questions/je-fais-garder-mon-jeune-enfant-lexterieur-du-domicile-que-puis-je-deduire
         nb_children_lt_6yo = self.state[TaxField.NB_CHILDREN_LT_6YO]
+        # Only declared fields count as children; do not create missing defaultdict keys.
+        fees = [
+            self.state[key]
+            for key in (
+                TaxField.CHILDREN_DAYCARE_FEES_7GA,
+                TaxField.CHILDREN_DAYCARE_FEES_7GB,
+                TaxField.CHILDREN_DAYCARE_FEES_7GC,
+                TaxField.CHILDREN_DAYCARE_FEES_7GD,
+                TaxField.CHILDREN_DAYCARE_FEES_7GE,
+                TaxField.CHILDREN_DAYCARE_FEES_7GF,
+                TaxField.CHILDREN_DAYCARE_FEES_7GG,
+            )
+            if key in self.state
+        ]
+        daycare = calculate_daycare_credit(fees, nb_children_lt_6yo)
+        self.flags[TaxInfoFlag.CHILD_DAYCARE_CREDIT_CAPPING] = (
+            f"capped to {daycare.capped_fees}€ "
+            f"(originally {daycare.capped_fees + daycare.excess_fees}€)"
+        )
+        self.state[TaxField.CHILDREN_DAYCARE_TAXCREDIT] = daycare.credit
 
-        nb_children_with_daycare_fees = 0
-        total_fees = 0
-        fees_capped_out = 0
-        for fees_key in [
-            TaxField.CHILDREN_DAYCARE_FEES_7GA,
-            TaxField.CHILDREN_DAYCARE_FEES_7GB,
-            TaxField.CHILDREN_DAYCARE_FEES_7GC,
-            TaxField.CHILDREN_DAYCARE_FEES_7GD,
-            TaxField.CHILDREN_DAYCARE_FEES_7GE,
-            TaxField.CHILDREN_DAYCARE_FEES_7GF,
-            TaxField.CHILDREN_DAYCARE_FEES_7GG
-        ]:
-            if fees_key in self.state:
-                nb_children_with_daycare_fees += 1
-                if nb_children_with_daycare_fees > nb_children_lt_6yo:
-                    raise Exception(f"You are declaring more children daycare fees ({nb_children_with_daycare_fees}) "
-                                    f"than you have children below 6y old ({nb_children_lt_6yo})")
-                total_fees += min(self.state[fees_key], 2300)
-                fees_capped_out += max(self.state[fees_key] - 2300, 0)
-        self.flags[
-            TaxInfoFlag.CHILD_DAYCARE_CREDIT_CAPPING] = f"capped to {total_fees}€ (originally " \
-                                                        f"{total_fees + fees_capped_out}€)"
-        self.state[TaxField.CHILDREN_DAYCARE_TAXCREDIT] = total_fees * 0.5
-
-        # services at home (cleaning etc.)
-        # https://www.impots.gouv.fr/portail/particulier/emploi-domicile
-        home_services_capping = min(12000 + 1500 * self.state[TaxField.NB_CHILDREN], 15000)
+        nb_children = self.state[TaxField.NB_CHILDREN]
         home_services = self.state[TaxField.HOME_SERVICES_7DB]
-        if home_services > home_services_capping:
-            self.flags[TaxInfoFlag.HOME_SERVICES_CREDIT_CAPPING] = f"capped to {home_services_capping}€" \
-                                                                   + f" (originally {home_services}€)"
-        capped_home_services = min(home_services, home_services_capping)
-        self.state[TaxField.HOME_SERVICES_TAXCREDIT] = capped_home_services * 0.5
+        home = calculate_home_services_credit(home_services, nb_children)
+        if home.capped:
+            self.flags[TaxInfoFlag.HOME_SERVICES_CREDIT_CAPPING] = (
+                f"capped to {home.limit}€ (originally {home_services}€)"
+            )
+        self.state[TaxField.HOME_SERVICES_TAXCREDIT] = home.credit
 
     def compute_capital_taxes(self):
         # simple, flat tax based (opting for progressive tax with box "2OP" is not supported in this simulator)
