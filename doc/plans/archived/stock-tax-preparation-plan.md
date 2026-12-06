@@ -1,5 +1,7 @@
 # Stock tax preparation and persisted declaration helpers
 
+STATUS: DONE
+
 ## 1. Summary
 
 Build a tax-return preparation workflow for recorded RSU and ESPP sales, using the updated [discussion document](/Users/hadrien/Projects/eftweb/doc/plans/stock-tax-preparation-discussion.md) and the decisions made here.

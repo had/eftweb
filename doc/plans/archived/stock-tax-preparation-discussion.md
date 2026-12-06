@@ -1,5 +1,7 @@
 # Stock tax preparation: discussion notes
 
+STATUS: DONE
+
 Date: 11 November 2026. Updated on 13 November 2026 with the review decisions and the statement/2074 persistence requirements.
 
 The legacy calculation logic is the validated starting point. New code is needed to use the current family, acquisition and sale models and implement the specific adaptations below. This document records the agreed scope. The [implementation plan](stock-tax-preparation-plan.md) has now been implemented; sections 8–9 describe the resolved inputs and delivered workflow.

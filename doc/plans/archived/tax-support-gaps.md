@@ -1,5 +1,7 @@
 # Tax support gaps
 
+STATUS: PARTIALLY DONE
+
 Snapshot: 2026-11-28.
 
 This planning reference lists tax inputs available in the Vue tax-return UI
