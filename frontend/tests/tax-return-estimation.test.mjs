@@ -206,7 +206,7 @@ test('carryforward panel starts closed and resets with balances when changing re
 const card = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('div', slots.default?.()) })
 const button = Vue.defineComponent({ setup: (_, { slots }) => () => Vue.h('button', slots.default?.()) })
 const cards = { Card: card, CardContent: card, CardHeader: card, CardTitle: card, Button: button }
-function compileComponent(descriptor, InfoTooltip, ProgressiveTaxRuler, tooltipComponents = reka) {
+function compileComponent(descriptor, InfoTooltip, ProgressiveTaxRuler, tooltipComponents = reka, InvestmentTaxDetails) {
   const compiled = compileScript(descriptor, { id: 'summary-test', inlineTemplate: true }).content
   const code = compiled
   .replace(/^import \{([^}]+)\} from ["']vue["']$/gm,
@@ -223,14 +223,16 @@ function compileComponent(descriptor, InfoTooltip, ProgressiveTaxRuler, tooltipC
     (_, names) => `const {${names}} = reka`)
   .replace(/^import InfoTooltip from ["']@\/components\/InfoTooltip.vue["']$/gm, '')
   .replace(/^import ProgressiveTaxRuler from ["']@\/components\/tax-return-detail\/ProgressiveTaxRuler.vue["']$/gm, '')
+  .replace(/^import InvestmentTaxDetails from ["']@\/components\/tax-return-detail\/InvestmentTaxDetails.vue["']$/gm, '')
   .replace(/^import \{([^}]+)\} from ["']@\/lib\/numberFormat.js["']$/gm,
     (_, names) => `const {${names}} = numberFormat`)
   .replace('export default', 'return')
-  return new Function('Vue', 'cards', 'icons', 'reka', 'InfoTooltip', 'ProgressiveTaxRuler', 'numberFormat', 'donationHelpers', code)(Vue, cards, icons, tooltipComponents, InfoTooltip, ProgressiveTaxRuler, numberFormat, donationHelpers)
+  return new Function('Vue', 'cards', 'icons', 'reka', 'InfoTooltip', 'ProgressiveTaxRuler', 'numberFormat', 'donationHelpers', 'InvestmentTaxDetails', code)(Vue, cards, icons, tooltipComponents, InfoTooltip, ProgressiveTaxRuler, numberFormat, donationHelpers, InvestmentTaxDetails)
 }
 const InfoTooltip = compileComponent(readComponent('../src/components/InfoTooltip.vue'))
 const ProgressiveTaxRuler = compileComponent(readComponent('../src/components/tax-return-detail/ProgressiveTaxRuler.vue'))
-const Summary = compileComponent(readComponent('../src/components/tax-return-detail/TaxReturnSummary.vue'), InfoTooltip, ProgressiveTaxRuler)
+const InvestmentTaxDetails = compileComponent(readComponent('../src/components/tax-return-detail/InvestmentTaxDetails.vue'))
+const Summary = compileComponent(readComponent('../src/components/tax-return-detail/TaxReturnSummary.vue'), InfoTooltip, ProgressiveTaxRuler, reka, InvestmentTaxDetails)
 const DonationStatements = compileComponent(readComponent('../src/components/tax-return-detail/DonationStatementsSection.vue'))
 
 test('donations header places Add carryforward before Add donation statement without an empty summary', async () => {
@@ -320,6 +322,26 @@ const detailedEstimate = {
   ],
   fiscal_advantages: { limit: 10000, used: 0, excess: 0 },
 }
+
+test('investment allowance details and warnings render together without hiding exclusions', async () => {
+  const investments = {
+    pfu_income: 2000, progressive_income: 0, life_insurance_credit: 120,
+    allowance: { limit: 4600, used_2ch: 3000, used_2dh: 1600, remaining: 0 },
+    social: { ordinary_base: 1000, ordinary_rate: 0.186, life_insurance_base: 0,
+      life_insurance_rate: 0.172, unallocated_base: 0, unallocated_rate: 0.172 },
+  }
+  const html = await renderToString(Vue.createSSRApp(Summary, {
+    estimate: { ...detailedEstimate, investments, warnings: [
+      { code: '2CG', message: 'Bank: social contribution component is omitted.' },
+    ] },
+  }))
+  assert.match(html, /Shared life-insurance allowance/)
+  assert.match(html, /Refundable 2DH credit/)
+  assert.match(html, /€120\.00/)
+  assert.match(html, /18\.6%/)
+  assert.match(html, /17\.2%/)
+  assert.ok(html.indexOf('Bank: social contribution component is omitted.') < html.indexOf('aria-controls='))
+})
 
 test('summary keeps RFR, shares and marginal rate outside expandable details', async () => {
   const html = await renderToString(Vue.createSSRApp(Summary, { estimate: detailedEstimate }))

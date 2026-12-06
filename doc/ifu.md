@@ -24,5 +24,10 @@ This reference groups common *Imprimé fiscal unique* (IFU) items by the related
 | Tax return box | English title |
 | --- | --- |
 | 2DH | Life-insurance and capitalization-contract proceeds subject to 7.5% final withholding tax |
+| 2CH | Other life-insurance proceeds from contracts of at least eight years, for contributions made before 27 September 2017 |
 | 2YY | Other proceeds from life-insurance and capitalization contracts of less than eight years, for contributions made before 27 September 2017 |
 | 2ZZ | Proceeds from life-insurance and capitalization contracts of less than eight years, for contributions made from 27 September 2017 |
+
+See [investment calculation rules](investments.md) for estimates, shared
+allowances and partial support. The optional life-insurance share of 2BH is an
+allocation helper, not another tax-return box.

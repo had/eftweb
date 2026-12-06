@@ -5,6 +5,7 @@ import { ChevronDown } from 'lucide-vue-next'
 import { TooltipProvider } from 'reka-ui'
 import InfoTooltip from '@/components/InfoTooltip.vue'
 import ProgressiveTaxRuler from '@/components/tax-return-detail/ProgressiveTaxRuler.vue'
+import InvestmentTaxDetails from '@/components/tax-return-detail/InvestmentTaxDetails.vue'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 const props = defineProps({
@@ -61,6 +62,16 @@ const progressive = computed(() => props.estimate?.progressive_tax)
         Partial estimate using supported statement fields only. Salary withholding and supplementary
         pension contributions are excluded.
       </p>
+      <div
+        v-if="estimate?.warnings?.length && !estimationLoading && !estimationError"
+        class="rounded-md border p-3 text-sm"
+        role="status"
+      >
+        <p class="font-medium">Partial estimate: excluded amounts and calculations</p>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li v-for="(warning, index) in estimate.warnings" :key="index">{{ warning.message }}</li>
+        </ul>
+      </div>
       <div v-if="progressive && !estimationLoading && !estimationError" class="border-t pt-2">
         <div class="flex justify-center">
           <button
@@ -88,6 +99,10 @@ const progressive = computed(() => props.estimate?.progressive_tax)
           <div class="min-h-0 overflow-hidden">
             <TooltipProvider :delay-duration="150">
               <div class="space-y-8 pt-4 pb-2">
+                <InvestmentTaxDetails
+                  v-if="estimate.investments"
+                  :investments="estimate.investments"
+                />
                 <section aria-label="Progressive income tax" class="space-y-4">
                   <div class="flex flex-wrap items-start justify-between gap-2">
                     <div class="flex items-center gap-1">

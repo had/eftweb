@@ -5,6 +5,7 @@ from app import db
 from app.family.models import TaxReturn
 from easyfrenchtax import TaxField, TaxInfoFlag, TaxSimulator
 from easyfrenchtax.donations import DONATION_BOXES, donation_rules
+from easyfrenchtax.investment_income import DEFERRED_BOXES, INVESTMENT_BOXES, LIFE_SHARE
 from easyfrenchtax.tax_simulator import tax_round, year_tax_parameters
 
 from .stock_tax import aggregate
@@ -17,8 +18,13 @@ class TaxEstimationError(Exception):
 
 
 def _prepare_tax_input(
-    family, income_statements, donation_statements, ifu_statements, capital_gain_statements=(),
-    *, filing_year,
+    family,
+    income_statements,
+    donation_statements,
+    ifu_statements,
+    capital_gain_statements=(),
+    *,
+    filing_year,
 ):
     """Aggregate supported statement amounts without querying or creating forms."""
     amounts = defaultdict(Decimal)
@@ -31,6 +37,12 @@ def _prepare_tax_input(
         "box_2tr": TaxField.FIXED_INCOME_INTERESTS_2TR,
         "box_2bh": TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH,
         "box_2ck": TaxField.INTEREST_TAX_ALREADY_PAID_2CK,
+        "box_2dc": TaxField.DIVIDENDS_2DC,
+        "box_2ch": TaxField.LIFE_INSURANCE_2CH,
+        "box_2dh": TaxField.LIFE_INSURANCE_2DH,
+        "box_2yy": TaxField.LIFE_INSURANCE_2YY,
+        "box_2zz": TaxField.LIFE_INSURANCE_2ZZ,
+        "box_2df": TaxField.INCOME_ALREADY_SOCIALLY_TAXED_2DF,
     }
 
     for statement in income_statements:
@@ -113,6 +125,8 @@ def _calculation_details(simulator):
         "donation_buckets": simulator.donations["buckets"],
         "donation_summary": simulator.donations["summary"],
         "donation_carryforwards": simulator.donations["carryforwards"],
+        "investments": simulator.investments,
+        "warnings": simulator.investments["warnings"],
         "fiscal_advantages": {
             "limit": 10000,
             "used": tax_round(min(advantages, 10000), 2),
@@ -134,19 +148,42 @@ def estimate_tax(tax_return_id):
         )
 
     try:
+        ifus = tax_return.ifu_statements if tax_return.has_investment_statements else []
         tax_input = _prepare_tax_input(
             tax_return.family,
             tax_return.income_statements if tax_return.has_income_statements else [],
             tax_return.donation_statements if tax_return.has_donation_statements else [],
-            tax_return.ifu_statements if tax_return.has_investment_statements else [],
+            ifus,
             tax_return.capital_gain_statements if tax_return.has_stock_statements else [],
             filing_year=tax_return.year,
         )
-        balances = {
-            balance.origin_income_year: balance.amount
-            for balance in tax_return.donation_carryforwards
-        } if tax_return.has_donation_statements else {}
-        simulator = TaxSimulator(tax_return.year, tax_input, debug=False, donation_carryforwards=balances)
+        balances = (
+            {
+                balance.origin_income_year: balance.amount
+                for balance in tax_return.donation_carryforwards
+            }
+            if tax_return.has_donation_statements
+            else {}
+        )
+        investment_statements = [
+            {
+                "id": statement.id,
+                "title": statement.title,
+                **{
+                    box: getattr(statement, f"box_{box.lower()}")
+                    for box in (*INVESTMENT_BOXES, *DEFERRED_BOXES)
+                },
+                LIFE_SHARE: statement.life_insurance_2bh_share,
+            }
+            for statement in ifus
+        ]
+        simulator = TaxSimulator(
+            tax_return.year,
+            tax_input,
+            debug=False,
+            donation_carryforwards=balances,
+            investment_statements=investment_statements,
+        )
     except ValueError as error:
         raise TaxEstimationError(str(error), 422) from error
     tax_result = simulator.state

@@ -65,13 +65,15 @@ export function taxReturnFieldGroups({
   for (const group of ifuGroups) {
     addGroup(
       `Investments · ${group.title}`,
-      group.fields.flatMap((field) =>
-        ifu.map((statement) => ({
-          code: field.code,
-          label: field.label,
-          amount: statement[field.key],
-        })),
-      ),
+      group.fields
+        .filter((field) => !field.conditional)
+        .flatMap((field) =>
+          ifu.map((statement) => ({
+            code: field.code,
+            label: field.label,
+            amount: statement[field.key],
+          })),
+        ),
     )
   }
 

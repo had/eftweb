@@ -1,5 +1,6 @@
 <script setup>
 import { Pencil, Trash2 } from 'lucide-vue-next'
+import { formatCurrency } from '@/lib/numberFormat.js'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
@@ -8,6 +9,7 @@ defineProps({
     type: Array,
     required: true,
   },
+  fieldGroups: { type: Array, default: () => [] },
 })
 
 defineEmits(['add', 'edit', 'delete'])
@@ -33,7 +35,19 @@ defineEmits(['add', 'edit', 'delete'])
           </thead>
           <tbody>
             <tr v-for="statement in statements" :key="statement.id" class="border-b last:border-0">
-              <td class="p-3">{{ statement.title }}</td>
+              <td class="p-3">
+                <p>{{ statement.title }}</p>
+                <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <template
+                    v-for="field in fieldGroups.flatMap((group) => group.fields)"
+                    :key="field.key"
+                  >
+                    <span v-if="statement[field.key] != null"
+                      >{{ field.code }}: {{ formatCurrency(statement[field.key]) }}</span
+                    >
+                  </template>
+                </div>
+              </td>
               <td class="p-3">
                 <span class="flex justify-end gap-1"
                   ><Button

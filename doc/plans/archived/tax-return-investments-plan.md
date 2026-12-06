@@ -1,5 +1,10 @@
 # Investments and life insurance: 2DC, 2CH, 2DH, 2YY, 2ZZ and 2DF
 
+STATUS: DONE
+
+Implemented 2026-12-06. See [rules and the completed official RFR check](../investments.md).
+The other split-plan chunks remain deferred.
+
 ## Outcome and independence
 
 Implement this IFU group as one complete change in easyfrenchtax and eftweb.
@@ -108,9 +113,9 @@ unchanged and do not implement securities-loss changes in this chunk.
   inputs produce an actionable estimation error. Source amounts remain saveable
   for later correction. Clear stale results after errors.
 
-## RFR check to complete before calculation implementation
+## Completed RFR reference check
 
-The source-based proposed addition from these new boxes is:
+The implemented addition from these new boxes is:
 
 ```text
 max(2CH - A, 0) + 2YY + 2DH + 2ZZ + 2DC
@@ -120,13 +125,13 @@ max(2CH - A, 0) + 2YY + 2DH + 2ZZ + 2DC
 final withholding. The proposed treatment keeps 2CH net of its allowance:
 that allowance is absent from the statutory list of RFR addbacks. This is a
 well-supported statutory interpretation, corroborated by older DGFiP source;
-a current official calculator result has **not** been observed.
+a current official calculator result was observed on 2026-12-06. With a single
+filer, 2CH €3,000, 2DH €4,000 and 2DF €3,000 it reported RFR €4,000,
+taxable income €0 and refund €120. The check is complete and covered by a
+regression test; [the rule documentation](../investments.md) records the inputs.
 
-Before locking expected RFR values, verify this distinction against a current
-official calculation or current published calculation source. Record the
-inputs, filing year, result and source. Correct the rule if the evidence differs;
-do not describe the outstanding check as already completed. Do not delay the
-unrelated implementation chunks for this check.
+Retain the recorded reference inputs and result when updating future rules.
+This verification belongs only to the investment chunk.
 
 ## Complete implementation and validation
 

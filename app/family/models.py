@@ -320,8 +320,10 @@ class IfuStatement(db.Model):
     box_2ck = db.Column(db.Numeric(12, 2), nullable=True)
     box_2df = db.Column(db.Numeric(12, 2), nullable=True)
     box_2dh = db.Column(db.Numeric(12, 2), nullable=True)
+    box_2ch = db.Column(db.Numeric(12, 2), nullable=True)
     box_2yy = db.Column(db.Numeric(12, 2), nullable=True)
     box_2zz = db.Column(db.Numeric(12, 2), nullable=True)
+    life_insurance_2bh_share = db.Column(db.Numeric(12, 2), nullable=True)
 
     tax_return = db.relationship("TaxReturn", back_populates="ifu_statements")
 

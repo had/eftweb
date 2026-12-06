@@ -369,6 +369,7 @@ const deleteIfuStatement = async (statement) => {
         <TabsContent value="investments" class="mt-0 focus-visible:outline-none">
           <InvestmentStatementsSection
             :statements="ifuStatements"
+            :field-groups="ifuFieldGroups"
             @add="openIfuStatementForm"
             @edit="editIfuStatement"
             @delete="deleteIfuStatement"
@@ -399,6 +400,7 @@ const deleteIfuStatement = async (statement) => {
       <IfuStatementFormModal
         v-model:open="showIfuStatementForm"
         :tax-return-id="taxReturn.id"
+        :filing-year="taxReturn.year"
         :ifu-statement="editingIfuStatement"
         :field-groups="ifuFieldGroups"
         @saved="ifuStatementSaved"

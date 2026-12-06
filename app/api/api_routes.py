@@ -5,6 +5,7 @@ from flask import abort, current_app, jsonify, request
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from easyfrenchtax.donations import donation_rules
+from easyfrenchtax.monetary import required_monetary_amount
 
 from ..family.donation_types import DONATION_TYPE_CODES, donation_metadata
 from ..family.ifu_fields import IFU_FIELD_GROUPS, IFU_FIELD_KEYS
@@ -160,20 +161,6 @@ def income_statement_from_payload(data, tax_return):
     )
 
 
-def required_monetary_amount(value, field):
-    if value is None or value == "" or isinstance(value, bool):
-        raise ValueError(f"{field} is required and must be a non-negative monetary amount")
-    try:
-        amount = Decimal(str(value))
-    except (InvalidOperation, ValueError) as error:
-        raise ValueError(f"{field} must be a non-negative monetary amount") from error
-    if not amount.is_finite() or amount < 0 or amount.as_tuple().exponent < -2:
-        raise ValueError(f"{field} must be a non-negative monetary amount with at most two decimals")
-    if amount >= Decimal("10000000000"):
-        raise ValueError(f"{field} must be below 10 billion EUR")
-    return amount
-
-
 def donation_statement_from_payload(data, tax_return, existing_statement=None):
     if not isinstance(data, dict):
         raise ValueError("Donation statement data must be an object")
@@ -213,17 +200,10 @@ def ifu_statement_from_payload(data):
         if value is None or value == "":
             amounts[field] = None
             continue
-        if isinstance(value, bool):
-            raise ValueError(f"{field} must be a non-negative monetary amount")
-        try:
-            amount = Decimal(str(value))
-        except (InvalidOperation, ValueError) as error:
-            raise ValueError(f"{field} must be a non-negative monetary amount") from error
-        if not amount.is_finite() or amount < 0 or amount.as_tuple().exponent < -2:
-            raise ValueError(f"{field} must be a non-negative monetary amount with at most two decimals")
-        amounts[field] = amount
+        amounts[field] = required_monetary_amount(value, field)
 
-    if not any(amount is not None for amount in amounts.values()):
+    # An allocation describes another amount; it cannot constitute an IFU by itself.
+    if not any(amount is not None for key, amount in amounts.items() if key.startswith("box_")):
         raise ValueError("Enter at least one IFU amount")
     return IfuStatement(title=title.strip(), **amounts)
 

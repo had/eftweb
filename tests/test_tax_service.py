@@ -82,6 +82,12 @@ def test_prepare_tax_input_aggregates_supported_fields_and_household():
         TaxField.FIXED_INCOME_INTERESTS_2TR: 30.30,
         TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH: 2.20,
         TaxField.INTEREST_TAX_ALREADY_PAID_2CK: 7.70,
+        TaxField.DIVIDENDS_2DC: 200,
+        TaxField.LIFE_INSURANCE_2CH: 0,
+        TaxField.LIFE_INSURANCE_2DH: 500,
+        TaxField.LIFE_INSURANCE_2YY: 600,
+        TaxField.LIFE_INSURANCE_2ZZ: 700,
+        TaxField.INCOME_ALREADY_SOCIALLY_TAXED_2DF: 400,
         TaxField.MARRIED: True,
         TaxField.NB_CHILDREN: 2,
         TaxField.CHILD_1_BIRTHYEAR: 2010,
@@ -145,7 +151,8 @@ def test_estimation_uses_configured_filing_year_rates(app, tax_return):
     assert response.status_code == 200
     result = response.get_json()
     assert result["net_taxes"] == 9316
-    assert result["net_social_taxes"] == previous["net_social_taxes"]
+    assert previous["net_social_taxes"] == 155
+    assert result["net_social_taxes"] == 168  # 18.6%, rather than 17.2%, on €900.
     assert result["reference_fiscal_income"] == previous["reference_fiscal_income"]
     assert result["progressive_tax"]["brackets"][0]["upper_bound"] == 11600
 

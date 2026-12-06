@@ -5,6 +5,7 @@ from typing import Any
 
 from .donations import DONATION_BOXES, calculate_donations
 from .income_tax import calculate_income_tax, cap_family_quotient
+from .investment_income import LIFE_SHARE, calculate_investments
 from .rental_income import calculate_furnished_rental_income, calculate_rental_income
 from .tax_credits import calculate_daycare_credit, calculate_home_services_credit
 
@@ -42,6 +43,13 @@ class TaxField(Enum):
     FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH = "fixed_income_interests_already_taxed_2BH"
     FIXED_INCOME_INTERESTS_2TR = "fixed_income_interests_2TR"
     INTEREST_TAX_ALREADY_PAID_2CK = "interest_tax_already_paid_2CK"
+    DIVIDENDS_2DC = "dividends_2DC"
+    LIFE_INSURANCE_2CH = "life_insurance_2CH"
+    LIFE_INSURANCE_2DH = "life_insurance_2DH"
+    LIFE_INSURANCE_2YY = "life_insurance_2YY"
+    LIFE_INSURANCE_2ZZ = "life_insurance_2ZZ"
+    INCOME_ALREADY_SOCIALLY_TAXED_2DF = "income_already_socially_taxed_2DF"
+    LIFE_INSURANCE_2BH_SHARE = "life_insurance_2bh_share"
     CAPITAL_GAIN_3VG = "capital_gain_3VG"
     CAPITAL_LOSS_3VH = "capital_loss_3VH"
     REAL_RENTAL_PROFIT_4BA = "real_rental_profit_4BA"
@@ -167,7 +175,7 @@ class TaxSimulator:
     state: dict[TaxField, Any]
 
     def __init__(self, statement_year: int, tax_input: dict[TaxField, Any], debug: bool = False,
-                 *, donation_carryforwards=None):
+                 *, donation_carryforwards=None, investment_statements=None):
         if statement_year in year_tax_parameters:
             self.parameters = year_tax_parameters[statement_year]
         else:
@@ -179,6 +187,7 @@ class TaxSimulator:
         self.state[TaxField.YEAR] = statement_year
         self.donation_carryforwards = donation_carryforwards
         self.process_family_information()
+        self.compute_investment_income(investment_statements)
         self.compute_rental_income()
         self.compute_furnished_rentals()
         self.compute_net_income()
@@ -251,7 +260,7 @@ class TaxSimulator:
         fees_10p_floor = self.parameters.fees_10p_deduction_floor
         fees_10p_ceiling = self.parameters.fees_10p_deduction_ceiling
         incomes_1_10p = tax_round(incomes_1 * 0.1)
-        fee_deduction_1 = max(min(incomes_1_10p, fees_10p_ceiling), fees_10p_floor)
+        fee_deduction_1 = min(incomes_1, max(min(incomes_1_10p, fees_10p_ceiling), fees_10p_floor))
         self.state[TaxField.DEDUCTION_10P_1] = fee_deduction_1
         if incomes_1_10p > fees_10p_ceiling:
             tax_increment = round(incomes_1_10p - fees_10p_ceiling)
@@ -259,14 +268,15 @@ class TaxSimulator:
         net_income = incomes_1 - fee_deduction_1
         if self.state[TaxField.MARRIED]:
             incomes_2_10p = tax_round(incomes_2 * 0.1)
-            fee_deduction_2 = max(min(incomes_2_10p, fees_10p_ceiling), fees_10p_floor)
+            fee_deduction_2 = min(incomes_2, max(min(incomes_2_10p, fees_10p_ceiling), fees_10p_floor))
             self.state[TaxField.DEDUCTION_10P_2] = fee_deduction_2
             if incomes_2_10p > fees_10p_ceiling:
                 tax_increment = round(incomes_2_10p - fees_10p_ceiling)
                 self.flags[TaxInfoFlag.FEE_REBATE_INCOME_2] = f"taxable income += {tax_increment}€"
             net_income += incomes_2 - fee_deduction_2
         self.state[TaxField.TOTAL_NET_INCOME] = net_income + self.state[TaxField.RENTAL_INCOME_RESULT] \
-            + self.state[TaxField.TAXABLE_LMNP_INCOME] + self.state[TaxField.AGRICULTURAL_INCOME]
+            + self.state[TaxField.TAXABLE_LMNP_INCOME] + self.state[TaxField.AGRICULTURAL_INCOME] \
+            + self.investments["progressive_income"]
 
     def compute_taxable_income(self):
         # TODO take capping into account
@@ -278,15 +288,37 @@ class TaxSimulator:
         if self.debug:
             print(*args)
 
+    def compute_investment_income(self, statements=None):
+        fields = {
+            "2TR": TaxField.FIXED_INCOME_INTERESTS_2TR,
+            "2BH": TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH,
+            "2CK": TaxField.INTEREST_TAX_ALREADY_PAID_2CK,
+            "2DC": TaxField.DIVIDENDS_2DC, "2CH": TaxField.LIFE_INSURANCE_2CH,
+            "2DH": TaxField.LIFE_INSURANCE_2DH, "2YY": TaxField.LIFE_INSURANCE_2YY,
+            "2ZZ": TaxField.LIFE_INSURANCE_2ZZ, "2DF": TaxField.INCOME_ALREADY_SOCIALLY_TAXED_2DF,
+        }
+        if statements is None:
+            statements = [{box: self.state.get(field) for box, field in fields.items()}]
+            statements[0][LIFE_SHARE] = self.state.get(TaxField.LIFE_INSURANCE_2BH_SHARE)
+        self.investments = calculate_investments(
+            self.state[TaxField.YEAR], statements, married=self.state[TaxField.MARRIED],
+        )
+        for box, field in fields.items():
+            value = self.investments["totals"][box]
+            if value or field in self.state:
+                self.state[field] = value
+
     def compute_flat_rate_taxes(self):
-        # supporting 2TR only for now
-        # TODO: support others (2DC, 2FU, 2TS, 2TT, 2WW, 2ZZ, 2TQ, 2TZ)
-        self.state[TaxField.TAXABLE_INVESTMENT_INCOME] = self.state[TaxField.FIXED_INCOME_INTERESTS_2TR]
+        # Retain the historical default-valued inputs in the public state.
+        self.state[TaxField.FIXED_INCOME_INTERESTS_2TR]
+        self.state[TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH]
+        self.state[TaxField.TAXABLE_INVESTMENT_INCOME] = self.investments["pfu_income"]
         self.state[TaxField.INVESTMENT_INCOME_TAX] = tax_round(self.state[TaxField.TAXABLE_INVESTMENT_INCOME] * 0.128)
 
     def compute_reference_fiscal_income(self):
         self.state[TaxField.REFERENCE_FISCAL_INCOME] = max(self.state[TaxField.TOTAL_NET_INCOME] \
                                                            + self.state[TaxField.TAXABLE_INVESTMENT_INCOME] \
+                                                           + self.investments["totals"]["2DH"] \
                                                            + self.state[TaxField.CAPITAL_GAIN_3VG],
                                                            0)
 
@@ -406,21 +438,27 @@ class TaxSimulator:
 
         net_taxes = net_taxes_after_global_capping + self.state[TaxField.CAPITAL_GAIN_TAX] - self.state[
             TaxField.INTEREST_TAX_ALREADY_PAID_2CK]
-        self.state[TaxField.NET_TAXES] = tax_round(net_taxes, 2)
+        self.state[TaxField.NET_TAXES] = tax_round(net_taxes - self.investments["life_insurance_credit"], 2)
 
     def compute_social_taxes(self):
+        investment_social = self.investments["social"]
+        investment_base = (investment_social["ordinary_base"]
+                           + investment_social["life_insurance_base"]
+                           + investment_social["unallocated_base"])
         csg_crds_base = self.state[TaxField.CAPITAL_GAIN_3VG] \
                         + self.state[TaxField.TAXABLE_ACQUISITION_GAIN_1TZ] \
                         + self.state[TaxField.ACQUISITION_GAIN_REBATES_1UZ] \
                         + self.state[TaxField.ACQUISITION_GAIN_50P_REBATES_1WZ] \
-                        + (self.state[TaxField.TAXABLE_INVESTMENT_INCOME]
-                           - self.state[TaxField.FIXED_INCOME_INTERESTS_ALREADY_TAXED_2BH]) \
+                        + investment_base \
                         + max(self.state[TaxField.RENTAL_INCOME_RESULT], 0) \
                         + self.state[TaxField.TAXABLE_LMNP_INCOME]
         activity_income_crds_base = self.state[TaxField.EXERCISE_GAIN_1_1TT] + self.state[TaxField.EXERCISE_GAIN_2_1UT]
         salary_contrib_10p_base = self.state[TaxField.EXERCISE_GAIN_1_1TT] + self.state[TaxField.EXERCISE_GAIN_2_1UT]
 
-        csg_crds_taxes = tax_round((csg_crds_base + activity_income_crds_base) * 0.097)
+        # Only ordinary investments change rate in this chunk; securities,
+        # rental and employee-share rules retain their existing treatment.
+        extra_investment_csg = investment_social["ordinary_base"] * (investment_social["ordinary_rate"] - 0.172)
+        csg_crds_taxes = tax_round((csg_crds_base + activity_income_crds_base) * 0.097 + extra_investment_csg)
         solidarity_75_taxes = tax_round(csg_crds_base * 0.075)
         salary_contrib_10p = salary_contrib_10p_base * 0.1
         self.state[TaxField.NET_SOCIAL_TAXES] = csg_crds_taxes + solidarity_75_taxes + salary_contrib_10p

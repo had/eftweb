@@ -461,7 +461,7 @@ def test_ifu_statements_are_validated_and_support_crud(app):
     client = app.test_client()
     fields = client.get("/api/ifu-fields")
     assert fields.status_code == 200
-    assert sum(len(group["fields"]) for group in fields.get_json()) == 10
+    assert sum(len(group["fields"]) for group in fields.get_json()) == 12
 
     family = client.post("/api/families", json=family_payload()).get_json()
     tax_return = client.post(

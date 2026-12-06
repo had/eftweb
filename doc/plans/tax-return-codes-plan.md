@@ -39,9 +39,9 @@ would leave some entered combinations incorrectly taxed.
 - Preserve existing data, archive protections, monetary validation and
   statement-group behavior. Do not silently reinterpret generic pension
   contributions or infer historical balances from other returns.
-- Each implementation updates only its entries in
-  [the support-gap reference](tax-support-gaps.md) and its relevant tax-rule
-  documentation. Keep README focused on setup and configuration.
+- Each implementation updates its relevant tax-rule documentation and plan
+  status. Preserve [the archived support snapshot](archived/tax-support-gaps.md)
+  as historical context. Keep README focused on setup and configuration.
 
 ## How the chunks remain independent
 
@@ -73,8 +73,10 @@ change.
 
 ## Existing context
 
-[tax-support-gaps.md](tax-support-gaps.md) is the older support snapshot, not an
+[tax-support-gaps.md](archived/tax-support-gaps.md) is the older support snapshot, not an
 instruction to expand this agreed list. The individual plans carry the relevant
 official sources and concrete acceptance cases. The investment plan explicitly
-retains the outstanding official-calculation check for the 2CH RFR treatment;
-that check does not block implementing unrelated chunks.
+records the completed official-calculation check for the 2CH RFR treatment.
+The investment chunk is implemented; the other four chunks remain deferred.
+See [current investment support](../investments.md); the archived snapshot is
+retained as historical context.
