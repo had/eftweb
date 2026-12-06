@@ -90,6 +90,13 @@ test('annual 3VZ is included independently of statement groups and rounds for de
   assert.deepEqual(taxReturnFieldGroups({ annual: { box_3vz: null } }).groups, [])
 })
 
+test('annual 4BA is included independently and keeps the separate 3VZ amount', () => {
+  const result = taxReturnFieldGroups({ annual: { box_3vz: '2000.25', box_4ba: '10000.50' } })
+  assert.deepEqual(fields(result), { '3VZ': 2000, '4BA': 10001 })
+  assert.deepEqual(result.groups.map((group) => group.title), ['Property gains', 'Rental profit'])
+  assert.deepEqual(taxReturnFieldGroups({ annual: { box_4ba: null } }).groups, [])
+})
+
 test('does not invent unpublished donation codes or silently drop unknown rules', () => {
   const donations = [{ donation_type: 'public_interest', amount: '123' }]
   const result = taxReturnFieldGroups({

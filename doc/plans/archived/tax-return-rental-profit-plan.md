@@ -1,11 +1,18 @@
 # Net unfurnished rental profit: 4BA
 
+STATUS: DONE
+
+Implemented on 2026-12-06. See [current 4BA support](../../rental-profit.md)
+for the calculation, opt-in Income statements form and annual-amounts API.
+Verified with the backend and frontend suites, migration round trips,
+production build and lint checks. 6QS remains deferred.
+
 ## Outcome and independence
 
 Let a user enter annual net taxable unfurnished rental profit in 4BA and include
 it in the estimate using the existing easyfrenchtax rental calculation. Deliver
 this as its own change without depending on the other
-[tax-code chunks](tax-return-codes-plan.md).
+[tax-code chunks](../tax-return-codes-plan.md).
 
 Cover filing years **2021–2027**, reporting income years 2020–2026. This is a
 tax-box input, not a rent/expense ledger, a property-value input or a 2044
@@ -22,17 +29,17 @@ calculator. New rental-deficit fields and new rental regimes are excluded.
    it through a validated GET/PUT annual-amounts API. Use existing archive and
    nonnegative monetary precision rules. Existing data remains unset and is not
    backfilled from property inventory.
-3. Introduce the small **Annual amounts** card below the tax summary if absent,
-   or extend it with only 4BA. Explain that this is the net taxable profit from
-   the rental declaration, not gross receipts. No 3VZ or 6QS implementation is
-   needed first.
+3. In **Income statements**, add **Add rental profit** to reveal 4BA, following
+   the existing opt-in property-gains flow. Explain that this is the net taxable
+   profit from the rental declaration, not gross receipts. Include save, cancel
+   and removal actions; no 6QS fields are introduced.
 4. Map the annual amount through `app/service/tax_service.py` into the existing
    engine input. Keep it independent of salary, investment and stock toggles.
    Refresh estimates after edits and handle errors without stale totals.
 5. Add focused persistence/calculation/UI coverage and document the new input.
    Update the relevant support-gap coverage only.
 
-Extend any existing annual-amounts API/card additively: omitted sibling keys
+Extend the existing annual-amounts API and income forms additively: omitted sibling keys
 must keep their saved values. Do not refactor unrelated rental regimes or expose
 all existing library rental fields as part of this chunk.
 

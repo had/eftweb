@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Pencil, Trash2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import PropertyGainsFields from './PropertyGainsFields.vue'
+import AnnualIncomeFields from './AnnualIncomeFields.vue'
 
 const props = defineProps({
   family: {
@@ -17,10 +17,17 @@ const props = defineProps({
   taxReturnId: { type: Number, required: true },
   filingYear: { type: Number, required: true },
   propertyGain: { type: String, default: null },
+  rentalProfit: { type: String, default: null },
   employmentEnabled: { type: Boolean, default: true },
 })
 
-const emit = defineEmits(['add', 'edit', 'delete', 'property-gains-changed'])
+const emit = defineEmits([
+  'add',
+  'edit',
+  'delete',
+  'property-gains-changed',
+  'rental-profit-changed',
+])
 const propertyGainsOpen = ref(props.propertyGain !== null)
 watch(
   () => [props.taxReturnId, props.filingYear, props.propertyGain],
@@ -31,6 +38,17 @@ watch(
 const propertyGainsSaved = (data) => {
   propertyGainsOpen.value = data.box_3vz !== null
   emit('property-gains-changed', data)
+}
+const rentalProfitOpen = ref(props.rentalProfit !== null)
+watch(
+  () => [props.taxReturnId, props.filingYear, props.rentalProfit],
+  () => {
+    rentalProfitOpen.value = props.rentalProfit !== null
+  },
+)
+const rentalProfitSaved = (data) => {
+  rentalProfitOpen.value = data.box_4ba !== null
+  emit('rental-profit-changed', data)
 }
 
 const rows = computed(() => {
@@ -56,6 +74,14 @@ const rows = computed(() => {
           :aria-expanded="propertyGainsOpen"
           @click="propertyGainsOpen = true"
           >{{ propertyGain === null ? 'Add property gains' : 'Edit property gains' }}</Button
+        >
+        <Button
+          v-if="!rentalProfitOpen"
+          variant="outline"
+          aria-controls="rental-profit-fields"
+          :aria-expanded="rentalProfitOpen"
+          @click="rentalProfitOpen = true"
+          >{{ rentalProfit === null ? 'Add rental profit' : 'Edit rental profit' }}</Button
         >
         <Button v-if="employmentEnabled" @click="$emit('add')">Add income statement</Button>
       </div>
@@ -128,12 +154,21 @@ const rows = computed(() => {
           </tbody>
         </table>
       </div>
-      <PropertyGainsFields
+      <AnnualIncomeFields
         v-if="propertyGainsOpen"
+        field-key="box_3vz"
         :tax-return-id="taxReturnId"
         :filing-year="filingYear"
         @changed="propertyGainsSaved"
         @cancel="propertyGainsOpen = false"
+      />
+      <AnnualIncomeFields
+        v-if="rentalProfitOpen"
+        field-key="box_4ba"
+        :tax-return-id="taxReturnId"
+        :filing-year="filingYear"
+        @changed="rentalProfitSaved"
+        @cancel="rentalProfitOpen = false"
       />
     </CardContent>
   </Card>

@@ -160,6 +160,8 @@ def estimate_tax(tax_return_id):
         )
         if tax_return.box_3vz is not None:
             tax_input[TaxField.PROPERTY_GAIN_3VZ] = float(tax_return.box_3vz)
+        if tax_return.box_4ba is not None:
+            tax_input[TaxField.REAL_RENTAL_PROFIT_4BA] = float(tax_return.box_4ba)
         balances = (
             {
                 balance.origin_income_year: balance.amount

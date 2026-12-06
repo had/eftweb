@@ -32,11 +32,11 @@ inferred from property records or other tax returns.
 `GET /api/tax-returns/<id>/annual-amounts` returns:
 
 ```json
-{"box_3vz": "10000.25"}
+{"box_3vz": "10000.25", "box_4ba": null}
 ```
 
-`PUT` accepts an object containing supported annual fields. Currently only
-`box_3vz` is supported. Values must be finite, nonnegative monetary amounts
+`PUT` accepts an object containing supported annual fields: `box_3vz` and
+[`box_4ba` rental profit](rental-profit.md). Values must be finite, nonnegative monetary amounts
 with at most two decimals, below €10 billion. `null` or an empty string clears
 the field; omitted keys retain saved amounts. Unknown keys and malformed
 values return 400 without changing saved values. Archived families or returns
@@ -48,8 +48,8 @@ independently of statement-group switches. Unset returns preserve existing
 calculation results.
 
 This chunk adds no property-disposal calculator, notary-tax calculator or
-high-income contribution calculation. Annual 4BA and 6QS inputs remain planned
-separately. The [archived support snapshot](plans/archived/tax-support-gaps.md)
+high-income contribution calculation. 6QS remains planned separately. The
+[archived support snapshot](plans/archived/tax-support-gaps.md)
 describes earlier coverage; this document records current 3VZ support.
 
 ## Primary reference

@@ -4,6 +4,7 @@ import test from 'node:test'
 import * as Vue from 'vue'
 import * as icons from 'lucide-vue-next'
 import { compileScript, parse } from 'vue/compiler-sfc'
+import { ANNUAL_INCOME_FIELDS } from '../src/lib/annualIncomeFields.js'
 
 const descriptor = parse(
   readFileSync(
@@ -24,7 +25,7 @@ const code = compileScript(descriptor, { id: 'income-test', inlineTemplate: true
     /^import \{([^}]+)\} from ['"]lucide-vue-next['"]$/gm,
     (_, names) => `const {${names}} = icons`,
   )
-  .replace(/^import PropertyGainsFields from ['"].*?['"]$/gm, '')
+  .replace(/^import AnnualIncomeFields from ['"].*?['"]$/gm, '')
   .replace('export default', 'return')
 
 const container = Vue.defineComponent({
@@ -43,22 +44,28 @@ components.Button = Vue.defineComponent({
       Vue.h('button', slots.default?.()),
 })
 // Test the real Income section's interactions; HTTP/form behavior is exercised
-// separately against the real PropertyGainsFields component.
+// separately against the real AnnualIncomeFields component.
 const fields = Vue.defineComponent({
+  props: ['fieldKey'],
   emits: ['changed', 'cancel'],
   setup:
-    (_, { emit }) =>
+    (props, { emit }) =>
     () =>
-      Vue.h('section', { id: 'property-gains-fields' }, [
+      Vue.h('section', { id: `${ANNUAL_INCOME_FIELDS[props.fieldKey].id}-fields` }, [
         Vue.h('button', { onClick: () => emit('cancel') }, 'Cancel'),
         Vue.h(
           'button',
-          { onClick: () => emit('changed', { box_3vz: null }) },
-          'Remove property gains',
+          { onClick: () => emit('changed', { [props.fieldKey]: '200.00' }) },
+          `Save ${ANNUAL_INCOME_FIELDS[props.fieldKey].title.toLowerCase()}`,
+        ),
+        Vue.h(
+          'button',
+          { onClick: () => emit('changed', { [props.fieldKey]: null }) },
+          `Remove ${ANNUAL_INCOME_FIELDS[props.fieldKey].title.toLowerCase()}`,
         ),
       ]),
 })
-const Income = new Function('Vue', 'components', 'icons', 'PropertyGainsFields', code)(
+const Income = new Function('Vue', 'components', 'icons', 'AnnualIncomeFields', code)(
   Vue,
   components,
   icons,
@@ -70,6 +77,7 @@ function mount(t, initial = {}) {
     taxReturnId: 1,
     filingYear: 2026,
     propertyGain: null,
+    rentalProfit: null,
     employmentEnabled: true,
     family: { taxpayer1: { first_name: 'First', last_name: 'Taxpayer' } },
     statements: [],
@@ -114,6 +122,10 @@ function mount(t, initial = {}) {
           events.push(data)
           props.propertyGain = data.box_3vz
         },
+        onRentalProfitChanged: (data) => {
+          events.push(data)
+          props.rentalProfit = data.box_4ba
+        },
       }),
   })
   app.mount(root)
@@ -121,7 +133,8 @@ function mount(t, initial = {}) {
   const nodes = (node = root) => [node, ...(node.children || []).flatMap(nodes)]
   const text = (node) => (node.text || '') + (node.children || []).map(text).join('')
   const button = (label) => nodes().find((node) => node.tag === 'button' && text(node) === label)
-  const hasFields = () => nodes().some((node) => node.props?.id === 'property-gains-fields')
+  const hasFields = (key = 'box_3vz') =>
+    nodes().some((node) => node.props?.id === `${ANNUAL_INCOME_FIELDS[key].id}-fields`)
   return { props, events, button, hasFields }
 }
 
@@ -151,4 +164,52 @@ test('saved gains reopen with employment disabled; removing hides them and zero 
   view.props.propertyGain = '0.00'
   await Vue.nextTick()
   assert.equal(view.hasFields(), true)
+})
+
+test('Add rental profit reveals only rental fields and Cancel dismisses an unsaved addition', async (t) => {
+  const view = mount(t)
+  assert.equal(view.hasFields('box_4ba'), false)
+  view.button('Add rental profit').props.onClick()
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_4ba'), true)
+  assert.equal(view.hasFields('box_3vz'), false)
+  view.button('Cancel').props.onClick()
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_4ba'), false)
+  assert.deepEqual(view.events, [])
+})
+
+test('saving a property gain leaves an unsaved rental form open, and saving rent leaves the property gain visible', async (t) => {
+  const view = mount(t, { propertyGain: '100.00' })
+  view.button('Add rental profit').props.onClick()
+  await Vue.nextTick()
+  view.button('Save property gains').props.onClick()
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_4ba'), true)
+  view.button('Save rental profit').props.onClick()
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_3vz'), true)
+  assert.deepEqual(view.events, [{ box_3vz: '200.00' }, { box_4ba: '200.00' }])
+})
+
+test('saved rental profit stays accessible without employment and reopens for zero', async (t) => {
+  const view = mount(t, { rentalProfit: '10000.00', employmentEnabled: false })
+  assert.equal(view.hasFields('box_4ba'), true)
+  assert.equal(view.button('Add income statement'), undefined)
+  view.button('Remove rental profit').props.onClick()
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_4ba'), false)
+  view.props.rentalProfit = '0.00'
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_4ba'), true)
+})
+
+test('removing a saved gain does not close an unsaved rental form', async (t) => {
+  const view = mount(t, { propertyGain: '100.00', employmentEnabled: false })
+  view.button('Add rental profit').props.onClick()
+  await Vue.nextTick()
+  view.button('Remove property gains').props.onClick()
+  await Vue.nextTick()
+  assert.equal(view.hasFields('box_3vz'), false)
+  assert.equal(view.hasFields('box_4ba'), true)
 })

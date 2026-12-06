@@ -10,7 +10,7 @@ from easyfrenchtax.monetary import required_monetary_amount
 
 from . import api
 
-ANNUAL_AMOUNT_FIELDS = ("box_3vz",)
+ANNUAL_AMOUNT_FIELDS = ("box_3vz", "box_4ba")
 
 
 def serialize_amounts(tax_return):

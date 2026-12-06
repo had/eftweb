@@ -95,6 +95,9 @@ export function taxReturnFieldGroups({
   addGroup('Property gains', [
     { code: '3VZ', label: 'Already-taxed property gains', amount: annual.box_3vz },
   ])
+  addGroup('Rental profit', [
+    { code: '4BA', label: 'Net taxable unfurnished rental profit', amount: annual.box_4ba },
+  ])
 
   return { groups, pendingDonations: [...new Set(pendingDonations)] }
 }

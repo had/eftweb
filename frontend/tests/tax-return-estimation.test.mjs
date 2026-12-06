@@ -58,7 +58,7 @@ function mountDetail(t, getOverride = () => undefined) {
     return { estimate, estimationLoading, estimationError, loading, unavailable, taxReturn,
       incomeStatements, incomeStatementSaved, donationStatementSaved, ifuStatementSaved,
       deleteIncomeStatement, deleteDonationStatement, deleteIfuStatement, settingsSaved,
-      refreshEstimate, propertyGainsSaved, statementTabs, showDonationCarryforwards, donationCarryforwards }`,
+      refreshEstimate, annualIncomeSaved, statementTabs, showDonationCarryforwards, donationCarryforwards }`,
   )
   const view = scope.run(() => setup(
     Vue.computed, (callback) => { unmount = callback }, Vue.ref, Vue.watch,
@@ -95,19 +95,39 @@ test('initial load and every saved/deleted statement refresh the estimate', asyn
 })
 
 test('property gains keep Income statements accessible without employment and refresh the estimate on save/removal', async (t) => {
-  const { view, requests } = mountDetail(t, (url) => {
-    if (url.endsWith('/tax-returns')) return { data: [{ id: 1, year: 2026, has_income_statements: false, box_3vz: '10000.00' }] }
+  const { view, requests, route } = mountDetail(t, (url) => {
+    if (url.endsWith('/tax-returns')) return { data: [{ id: 1, year: 2026, has_income_statements: false, box_3vz: '10000.00' }, { id: 2, year: 2026, has_income_statements: false }] }
   })
   await flush()
   assert.deepEqual(view.statementTabs.value, [{ value: 'income', label: 'Income statements', count: 1 }])
   assert.ok(!requests.some((url) => url.endsWith('/income-statements')))
-  view.propertyGainsSaved({ box_3vz: '20000.00' })
+  view.annualIncomeSaved({ box_3vz: '20000.00' })
   await flush()
   assert.equal(view.taxReturn.value.box_3vz, '20000.00')
   assert.equal(requests.filter((url) => url.endsWith('/estimation')).length, 2)
-  view.propertyGainsSaved({ box_3vz: null })
+  view.annualIncomeSaved({ box_3vz: null })
+  await flush()
+  assert.deepEqual(view.statementTabs.value, [{ value: 'income', label: 'Income statements', count: 0 }])
+  assert.equal(requests.filter((url) => url.endsWith('/estimation')).length, 3)
+  route.params.taxReturnId = '2'
   await flush()
   assert.deepEqual(view.statementTabs.value, [])
+})
+
+test('rental profit keeps Income statements accessible and partial saves preserve property gains', async (t) => {
+  const { view, requests } = mountDetail(t, (url) => {
+    if (url.endsWith('/tax-returns')) return { data: [{ id: 1, year: 2026, has_income_statements: false, box_4ba: '10000.00', box_3vz: null }] }
+  })
+  await flush()
+  assert.deepEqual(view.statementTabs.value, [{ value: 'income', label: 'Income statements', count: 1 }])
+  view.annualIncomeSaved({ box_3vz: '2000.00' })
+  await flush()
+  assert.equal(view.taxReturn.value.box_4ba, '10000.00')
+  assert.equal(view.statementTabs.value[0].count, 2)
+  view.annualIncomeSaved({ box_4ba: null })
+  await flush()
+  assert.equal(view.taxReturn.value.box_3vz, '2000.00')
+  assert.equal(view.statementTabs.value[0].count, 1)
   assert.equal(requests.filter((url) => url.endsWith('/estimation')).length, 3)
 })
 

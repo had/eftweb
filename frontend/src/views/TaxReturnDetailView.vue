@@ -39,6 +39,7 @@ const editingDonationStatement = ref(null)
 const showIfuStatementForm = ref(false)
 const editingIfuStatement = ref(null)
 const stockStatementCount = ref(0)
+const keepIncomeTab = ref(false)
 const activeStatementTab = ref(null)
 const estimate = ref(null)
 const estimationLoading = ref(false)
@@ -77,8 +78,10 @@ const refreshEstimate = () => {
   void loadTaxEstimation(taxReturn.value.id, loadGeneration)
 }
 
-const propertyGainsSaved = (data) => {
-  taxReturn.value = { ...taxReturn.value, box_3vz: data.box_3vz }
+const annualIncomeSaved = (data) => {
+  // Clearing the last saved amount must not unmount another unsaved income form.
+  keepIncomeTab.value = true
+  taxReturn.value = { ...taxReturn.value, ...data }
   refreshEstimate()
 }
 
@@ -97,6 +100,7 @@ const loadTaxReturn = async () => {
   ifuStatements.value = []
   ifuFieldGroups.value = []
   stockStatementCount.value = 0
+  keepIncomeTab.value = false
   unavailable.value = false
   estimate.value = null
   estimationLoading.value = false
@@ -198,10 +202,16 @@ const statementTabs = computed(() =>
       label: 'Stock gains/losses',
       count: stockStatementCount.value,
     },
-    (taxReturn.value?.has_income_statements || taxReturn.value?.box_3vz != null) && {
+    (keepIncomeTab.value ||
+      taxReturn.value?.has_income_statements ||
+      taxReturn.value?.box_3vz != null ||
+      taxReturn.value?.box_4ba != null) && {
       value: 'income',
       label: 'Income statements',
-      count: incomeStatements.value.length + (taxReturn.value.box_3vz != null ? 1 : 0),
+      count:
+        incomeStatements.value.length +
+        (taxReturn.value.box_3vz != null ? 1 : 0) +
+        (taxReturn.value.box_4ba != null ? 1 : 0),
     },
     taxReturn.value?.has_donation_statements && {
       value: 'donations',
@@ -340,11 +350,13 @@ const deleteIfuStatement = async (statement) => {
             :tax-return-id="taxReturn.id"
             :filing-year="taxReturn.year"
             :property-gain="taxReturn.box_3vz"
+            :rental-profit="taxReturn.box_4ba"
             :employment-enabled="taxReturn.has_income_statements"
             @add="openIncomeStatementForm"
             @edit="editIncomeStatement"
             @delete="deleteIncomeStatement"
-            @property-gains-changed="propertyGainsSaved"
+            @property-gains-changed="annualIncomeSaved"
+            @rental-profit-changed="annualIncomeSaved"
           />
         </TabsContent>
         <TabsContent value="donations" class="mt-0 focus-visible:outline-none">

@@ -5,10 +5,11 @@ import test from 'node:test'
 import * as Vue from 'vue'
 import { compileScript, parse } from 'vue/compiler-sfc'
 import { renderToString } from 'vue/server-renderer'
+import { ANNUAL_INCOME_FIELDS } from '../src/lib/annualIncomeFields.js'
 
 const descriptor = parse(
   readFileSync(
-    new URL('../src/components/tax-return-detail/PropertyGainsFields.vue', import.meta.url),
+    new URL('../src/components/tax-return-detail/AnnualIncomeFields.vue', import.meta.url),
     'utf8',
   ),
 ).descriptor
@@ -17,18 +18,20 @@ const flush = async () => {
   await setImmediate()
 }
 
-function setup(t, axios) {
+function setup(t, axios, fieldKey = 'box_3vz') {
   const script = descriptor.scriptSetup.content.replace(
     /^import[\s\S]*?from ['"][^'"]+['"]\n/gm,
     '',
   )
-  const props = Vue.reactive({ taxReturnId: 1, filingYear: 2026 })
+  const props = Vue.reactive({ taxReturnId: 1, filingYear: 2026, fieldKey })
   const emitted = [],
     unmount = []
   const scope = Vue.effectScope()
   const bindings = {
     ref: Vue.ref,
+    computed: Vue.computed,
     watch: Vue.watch,
+    ANNUAL_INCOME_FIELDS,
     axios,
     defineProps: () => props,
     defineEmits:
@@ -207,7 +210,52 @@ test('a failed removal leaves the saved gain and editor available', async (t) =>
   assert.deepEqual(emitted, [])
 })
 
-test('property gains fields explain the income year and already-taxed 3VZ treatment', async () => {
+test('rental profit saves only 4BA, preserves 3VZ, reloads and clears independently', async (t) => {
+  let saved = { box_3vz: '2000.25', box_4ba: null }
+  const { view, emitted } = setup(
+    t,
+    {
+      get: async () => ({ data: { ...saved } }),
+      put: async (_, body) => {
+        assert.deepEqual(Object.keys(body), ['box_4ba'])
+        saved = { ...saved, ...body }
+        return { data: { ...saved } }
+      },
+    },
+    'box_4ba',
+  )
+  await flush()
+  view.amount.value = '10000.25'
+  await view.save()
+  assert.equal(saved.box_3vz, '2000.25')
+  assert.deepEqual(emitted, [['changed', { box_4ba: '10000.25' }]])
+  assert.match(view.message.value, /Rental profit saved/)
+  await view.load()
+  assert.equal(view.amount.value, '10000.25')
+  await view.remove()
+  assert.deepEqual(saved, { box_3vz: '2000.25', box_4ba: null })
+  assert.deepEqual(emitted.at(-1), ['changed', { box_4ba: null }])
+})
+
+test('a late response for a different annual field cannot overwrite its draft', async (t) => {
+  let resolveFirst
+  const { view, props } = setup(t, {
+    get: () =>
+      !resolveFirst
+        ? new Promise((resolve) => {
+            resolveFirst = resolve
+          })
+        : Promise.resolve({ data: { box_4ba: '200.00' } }),
+  })
+  await flush()
+  props.fieldKey = 'box_4ba'
+  await flush()
+  resolveFirst({ data: { box_3vz: '100.00' } })
+  await flush()
+  assert.equal(view.amount.value, '200.00')
+})
+
+test('annual fields explain the income year and distinguish 3VZ gains from 4BA net rent', async () => {
   const compiled = compileScript(descriptor, { id: 'annual-test', inlineTemplate: true }).content
   const code = compiled
     .replace(
@@ -219,6 +267,7 @@ test('property gains fields explain the income year and already-taxed 3VZ treatm
       (_, names) => `const {${names}} = components`,
     )
     .replace(/^import axios from ['"]axios['"]$/gm, '')
+    .replace(/^import \{ ANNUAL_INCOME_FIELDS \} from ['"].*?['"]$/gm, '')
     .replace('export default', 'return')
   const stub = Vue.defineComponent({
     setup:
@@ -232,11 +281,16 @@ test('property gains fields explain the income year and already-taxed 3VZ treatm
       stub,
     ]),
   )
-  const component = new Function('Vue', 'components', 'axios', code)(Vue, components, {
-    get: async () => ({ data: { box_3vz: null } }),
-  })
+  const component = new Function('Vue', 'components', 'axios', 'ANNUAL_INCOME_FIELDS', code)(
+    Vue,
+    components,
+    {
+      get: async () => ({ data: { box_3vz: null } }),
+    },
+    ANNUAL_INCOME_FIELDS,
+  )
   const html = await renderToString(
-    Vue.createSSRApp(component, { taxReturnId: 1, filingYear: 2026 }),
+    Vue.createSSRApp(component, { taxReturnId: 1, filingYear: 2026, fieldKey: 'box_3vz' }),
   )
   assert.match(html, /Property gains/)
   assert.doesNotMatch(html, /Annual amounts/)
@@ -244,4 +298,13 @@ test('property gains fields explain the income year and already-taxed 3VZ treatm
   assert.match(html, /3VZ · Already-taxed property gains/)
   assert.match(html, /increases reference fiscal income/)
   assert.match(html, /without another income-tax or social-contribution charge/)
+  const rentalHtml = await renderToString(
+    Vue.createSSRApp(component, { taxReturnId: 1, filingYear: 2026, fieldKey: 'box_4ba' }),
+  )
+  assert.match(rentalHtml, /Rental profit/)
+  assert.match(rentalHtml, /4BA · Net taxable unfurnished rental profit/)
+  assert.match(rentalHtml, /income earned in 2025/)
+  assert.match(rentalHtml, /after deductible expenses/)
+  assert.match(rentalHtml, /not gross rent or a property value/)
+  assert.doesNotMatch(rentalHtml, /3VZ|Already-taxed property gains/)
 })

@@ -83,10 +83,10 @@ def test_annual_api_and_estimate_work_without_any_statement_groups(
     db.session.commit()
     client = property_app.test_client()
     base = f"/api/tax-returns/{property_return.id}"
-    assert client.get(base + "/annual-amounts").get_json() == {"box_3vz": None}
+    assert client.get(base + "/annual-amounts").get_json() == {"box_3vz": None, "box_4ba": None}
     response = client.put(base + "/annual-amounts", json={"box_3vz": "10000.25"})
     assert response.status_code == 200
-    assert response.get_json() == {"box_3vz": "10000.25"}
+    assert response.get_json() == {"box_3vz": "10000.25", "box_4ba": None}
     assert client.get(base + "/annual-amounts").get_json() == response.get_json()
     assert property_return.to_dict()["box_3vz"] == "10000.25"
     result = client.get(base + "/estimation").get_json()
@@ -97,10 +97,12 @@ def test_annual_api_and_estimate_work_without_any_statement_groups(
     # A partial update retains omitted amounts, and null explicitly clears one.
     assert client.put(base + "/annual-amounts", json={}).get_json() == response.get_json()
     assert client.put(base + "/annual-amounts", json={"box_3vz": 0}).get_json() == {
-        "box_3vz": "0.00"
+        "box_3vz": "0.00",
+        "box_4ba": None,
     }
     assert client.put(base + "/annual-amounts", json={"box_3vz": None}).get_json() == {
-        "box_3vz": None
+        "box_3vz": None,
+        "box_4ba": None,
     }
     assert estimate_tax(property_return.id)["reference_fiscal_income"] == 0
 
@@ -111,7 +113,7 @@ def test_annual_api_and_estimate_work_without_any_statement_groups(
         None,
         [],
         "100",
-        {"box_4ba": 10},
+        {"box_4be": 10},
         {"box_3vz": 100, "box_6qs": 10},
         *(
             {"box_3vz": value}
@@ -124,7 +126,7 @@ def test_invalid_annual_updates_preserve_the_saved_value(property_app, property_
     url = f"/api/tax-returns/{property_return.id}/annual-amounts"
     assert client.put(url, json={"box_3vz": "123.45"}).status_code == 200
     assert client.put(url, json=payload).status_code == 400
-    assert client.get(url).get_json() == {"box_3vz": "123.45"}
+    assert client.get(url).get_json() == {"box_3vz": "123.45", "box_4ba": None}
 
 
 def test_archived_and_missing_returns_are_protected(property_app, property_return):
@@ -155,7 +157,7 @@ def test_failed_annual_write_preserves_the_amount(property_app, property_return,
 
     monkeypatch.setattr(db.session, "commit", fail)
     assert client.put(url, json={"box_3vz": 200}).status_code == 500
-    assert client.get(url).get_json() == {"box_3vz": "100.00"}
+    assert client.get(url).get_json() == {"box_3vz": "100.00", "box_4ba": None}
     logger.exception.assert_called_once()
 
 
