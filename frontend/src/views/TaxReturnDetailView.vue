@@ -15,6 +15,7 @@ import InvestmentStatementsSection from '@/components/tax-return-detail/Investme
 import StockTaxSection from '@/components/tax-return-detail/StockTaxSection.vue'
 import TaxReturnHeader from '@/components/tax-return-detail/TaxReturnHeader.vue'
 import TaxReturnSummary from '@/components/tax-return-detail/TaxReturnSummary.vue'
+import TaxReturnFieldsDrawer from '@/components/tax-return-detail/TaxReturnFieldsDrawer.vue'
 
 const route = useRoute()
 const familyStore = useFamilyStore()
@@ -294,7 +295,9 @@ const deleteIfuStatement = async (statement) => {
     </div>
 
     <template v-else>
-      <TaxReturnHeader :year="taxReturn.year" @edit-settings="showSettings = true" />
+      <TaxReturnHeader :year="taxReturn.year" @edit-settings="showSettings = true">
+        <TaxReturnFieldsDrawer :tax-return="taxReturn" />
+      </TaxReturnHeader>
       <TaxReturnSummary
         :estimate="estimate"
         :estimation-loading="estimationLoading"

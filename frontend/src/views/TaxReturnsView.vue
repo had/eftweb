@@ -6,6 +6,7 @@ import { useFamilyStore } from '@/stores/family'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import EftLayout from '@/components/EftLayout.vue'
+import TaxReturnFieldsDrawer from '@/components/tax-return-detail/TaxReturnFieldsDrawer.vue'
 
 const familyStore = useFamilyStore()
 const router = useRouter()
@@ -56,6 +57,7 @@ const selectTaxReturn = (taxReturn) => router.push(`/tax-returns/${taxReturn.id}
             <span v-for="label in configurationLabels(taxReturn)" :key="label" class="rounded bg-muted px-2 py-0.5 text-xs">{{ label }}</span>
             <span v-if="configurationLabels(taxReturn).length === 0" class="text-xs text-muted-foreground">No groups selected</span>
           </div>
+          <TaxReturnFieldsDrawer v-if="!showArchived" :tax-return="taxReturn" />
         </CardContent>
       </Card>
       <p v-if="taxReturns.length === 0" class="text-muted-foreground">No {{ showArchived ? 'archived' : 'active' }} tax returns found.</p>
