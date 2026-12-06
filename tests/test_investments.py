@@ -199,14 +199,13 @@ def test_only_ordinary_investment_social_rate_changes(year, expected):
     unrelated = TaxSimulator(
         year,
         {
-            TaxField.CAPITAL_GAIN_3VG: 1000,
             TaxField.REAL_RENTAL_PROFIT_4BA: 1000,
             TaxField.TAXABLE_ACQUISITION_GAIN_1TZ: 1000,
         },
     )
     assert ordinary.state[TaxField.NET_SOCIAL_TAXES] == expected
     assert life.state[TaxField.NET_SOCIAL_TAXES] == 172
-    assert unrelated.state[TaxField.NET_SOCIAL_TAXES] == 516
+    assert unrelated.state[TaxField.NET_SOCIAL_TAXES] == 344
 
 
 @pytest.fixture()

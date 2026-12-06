@@ -1,11 +1,17 @@
 # Securities losses: 3VH and manual carryforwards
 
+STATUS: DONE
+
+Implemented on 2026-12-06. See [current securities-loss support](../../capital-losses.md)
+for the rules, API and worked examples. The implementation and validation include
+the engine, migration, API and Vue editor described below.
+
 ## Outcome and independence
 
 Deliver manual opening-loss balances by origin income year, their use against
 eligible securities gains, and a used/remaining/expiring summary. Include the
 engine, storage, API, Vue and tests in this separately reviewable change.
-It requires none of the other [tax-code chunks](tax-return-codes-plan.md).
+It requires none of the other [tax-code chunks](../tax-return-codes-plan.md).
 
 Support filing years **2021–2027**, reporting income years 2020–2026. Returns
 remain independent: users enter opening balances manually, with no automatic

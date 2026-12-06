@@ -46,9 +46,9 @@ returns do not acquire a fictitious salary deduction.
 | 2021–2025 | 17.2% | 17.2% |
 | 2026–2027 | 18.6% | 17.2% |
 
-Only ordinary investment rates change in this chunk; existing securities,
-rental and employee-share calculations keep their previous behavior. The
-securities rate update belongs to its separate plan. The income-tax allowance
+Rental and employee-share calculations keep their previous behavior. Ordinary
+securities rates and loss carryforwards are now covered by the separate
+[securities-loss implementation](capital-losses.md). The income-tax allowance
 does not reduce the gross social base, and 2DH stays outside fresh assessments.
 
 For `B = 2TR + 2DC`, `L = 2ZZ` and `H = 2BH`, the life share lies between

@@ -69,11 +69,57 @@ function setup(t, handler) {
   const view = scope.run(() =>
     new Function(
       ...Object.keys(bindings),
-      `${script}\nreturn { preview, drafts, saved, rates, error, message, opened, editing, manual, replaceExisting, prepare, accept, open, saveEdit, saveManual, remove, deleting }`,
+      `${script}\nreturn { preview, drafts, saved, rates, error, message, opened, editing, manual, replaceExisting, prepare, accept, open, saveEdit, saveManual, remove, deleting, carryforwardOpen, carryforwards, hasCarryforwards, carryforwardsSaved }`,
     )(...Object.values(bindings)),
   )
   return { view, props, emitted }
 }
+
+test('carryforward editor starts hidden, detects openings, refreshes final boxes and resets on return change', async (t) => {
+  const { view, props, emitted } = setup(t, async () => ({
+    data: {
+      statements: [],
+      aggregate: { '3VG': '500' },
+      capital_gains: { taxable_gain: 500, used: 300 },
+    },
+  }))
+  await flush()
+  assert.equal(view.carryforwardOpen.value, false)
+  view.carryforwards.value = [{ origin_income_year: 2023, amount: '300' }]
+  assert.equal(view.hasCarryforwards.value, true)
+  view.carryforwardOpen.value = true
+  await view.carryforwardsSaved()
+  assert.equal(view.saved.value.aggregate['3VG'], '500')
+  assert.equal(emitted.filter(([event]) => event === 'changed').length, 1)
+  props.taxReturnId = 2
+  await flush()
+  assert.equal(view.carryforwardOpen.value, false)
+  assert.deepEqual(view.carryforwards.value, [])
+})
+
+test('failed carryforward refresh and return changes clear stale calculated amounts', async (t) => {
+  let fail = false
+  const { view, props } = setup(t, async () => {
+    if (fail) throw { response: { data: { error: 'Could not load calculations' } } }
+    return {
+      data: {
+        statements: [detail()],
+        aggregate: { '3VG': '500' },
+        capital_gains: { taxable_gain: 500 },
+      },
+    }
+  })
+  await flush()
+  fail = true
+  await view.carryforwardsSaved()
+  assert.deepEqual(view.saved.value.aggregate, {})
+  assert.equal(view.saved.value.capital_gains, null)
+  assert.equal(view.saved.value.statements.length, 1)
+  assert.match(view.error.value, /Could not load calculations/)
+  props.taxReturnId = 2
+  await flush()
+  assert.deepEqual(view.saved.value, { statements: [], aggregate: {} })
+})
 
 test('preview is temporary, preserves edits, requires all-stock acceptance and sends explicit replacement', async (t) => {
   const calls = []

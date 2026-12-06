@@ -126,6 +126,7 @@ def _calculation_details(simulator):
         "donation_summary": simulator.donations["summary"],
         "donation_carryforwards": simulator.donations["carryforwards"],
         "investments": simulator.investments,
+        "capital_gains": simulator.capital_gains,
         "warnings": simulator.investments["warnings"],
         "fiscal_advantages": {
             "limit": 10000,
@@ -183,6 +184,12 @@ def estimate_tax(tax_return_id):
             debug=False,
             donation_carryforwards=balances,
             investment_statements=investment_statements,
+            capital_loss_carryforwards={
+                balance.origin_income_year: balance.amount
+                for balance in tax_return.capital_loss_carryforwards
+            }
+            if tax_return.has_stock_statements
+            else {},
         )
     except ValueError as error:
         raise TaxEstimationError(str(error), 422) from error

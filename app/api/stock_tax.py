@@ -10,11 +10,13 @@ from app import db
 from app.family.models import (
     CapitalGainHelperLine,
     CapitalGainStatement,
+    CapitalLossCarryforward,
     StockTaxReceipt,
     TaxReturn,
 )
-from app.service.stock_tax import aggregate, prepare, reported_values
+from app.service.stock_tax import aggregate, prepare, reported_values, whole
 from app.stocks.import_parsers import fingerprint
+from easyfrenchtax.capital_gains import calculate_capital_gains, validate_loss_balances
 
 from . import api
 
@@ -43,7 +45,73 @@ def listing(tax_return):
         .order_by(CapitalGainStatement.id)
         .all()
     )
-    return {"statements": [s.to_dict() for s in statements], "aggregate": aggregate(statements)}
+    current = aggregate(statements)
+    capital_gains = calculate_capital_gains(
+        tax_return.year,
+        current["3VG"],
+        current["3VH"],
+        {
+            balance.origin_income_year: balance.amount
+            for balance in tax_return.capital_loss_carryforwards
+        },
+    )
+    final = {
+        **current,
+        **{box: whole(value) for box, value in capital_gains["declaration_boxes"].items()},
+    }
+    return {
+        "statements": [s.to_dict() for s in statements],
+        "aggregate": final,
+        "current_year_aggregate": current,
+        "capital_gains": capital_gains,
+    }
+
+
+@api.route(
+    "/api/tax-returns/<int:tax_return_id>/capital-loss-carryforwards", methods=["GET", "PUT"]
+)
+def capital_loss_carryforwards(tax_return_id):
+    try:
+        if request.method == "PUT":
+            lock_return(tax_return_id)
+        tax_return, error = active_return(tax_return_id)
+        if error:
+            return error
+        if request.method == "GET":
+            return jsonify([balance.to_dict() for balance in tax_return.capital_loss_carryforwards])
+        data = request.get_json(silent=True)
+        if not isinstance(data, list) or len(data) > 10:
+            raise ValueError("Provide up to ten securities loss balances")
+        by_year = {}
+        for row in data:
+            if not isinstance(row, dict) or set(row) != {"origin_income_year", "amount"}:
+                raise ValueError("Provide an origin_income_year and amount for each loss balance")
+            origin = row["origin_income_year"]
+            if type(origin) is not int:
+                raise ValueError("Loss origins must be original income years")
+            if origin in by_year:
+                raise ValueError("Duplicate securities loss origin year")
+            by_year[origin] = row["amount"]
+        validated = validate_loss_balances(tax_return.year, by_year)
+        existing = {
+            balance.origin_income_year: balance for balance in tax_return.capital_loss_carryforwards
+        }
+        balances = []
+        for origin, amount in sorted(validated.items()):
+            balance = existing.get(origin) or CapitalLossCarryforward(origin_income_year=origin)
+            balance.amount = amount
+            balances.append(balance)
+        tax_return.capital_loss_carryforwards[:] = balances
+        db.session.commit()
+        return jsonify([balance.to_dict() for balance in tax_return.capital_loss_carryforwards])
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
+    except SQLAlchemyError:
+        current_app.logger.exception("Could not save securities loss balances")
+        return jsonify(error="Could not save loss balances. No balances changed."), 500
+    finally:
+        if request.method == "PUT":
+            db.session.rollback()
 
 
 @api.route("/api/tax-returns/<int:tax_return_id>/capital-gain-statements", methods=["GET", "POST"])

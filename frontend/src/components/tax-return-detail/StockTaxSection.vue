@@ -1,5 +1,5 @@
 <script setup>
-import { formatDecimal } from '@/lib/numberFormat.js'
+import { formatCurrency, formatDecimal } from '@/lib/numberFormat.js'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import axios from 'axios'
 import { Button } from '@/components/ui/button'
@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import StockTaxHelper from './StockTaxHelper.vue'
+import StockLossCarryforwards from './StockLossCarryforwards.vue'
 
 const props = defineProps({
   taxReturnId: { type: Number, required: true },
@@ -14,6 +15,11 @@ const props = defineProps({
 })
 const emit = defineEmits(['count', 'changed'])
 const saved = ref({ statements: [], aggregate: {} })
+const carryforwardOpen = ref(false)
+const carryforwards = ref([])
+const hasCarryforwards = computed(() =>
+  carryforwards.value.some((balance) => Number(balance.amount) > 0),
+)
 const preview = ref(null)
 const drafts = ref({})
 const rates = ref([])
@@ -32,7 +38,7 @@ onBeforeUnmount(() => {
   generation += 1
 })
 const labels = {
-  capital_result: 'Capital gain / loss (EUR, signed)',
+  capital_result: 'Capital gain / loss before prior-year losses (EUR, signed)',
   '1TZ': '1TZ · Taxable acquisition gain',
   '1UZ': '1UZ · Holding-period allowance',
   '1WZ': '1WZ · 50% allowance',
@@ -50,10 +56,13 @@ const refresh = async () => {
   emit('count', response.data.statements.length)
 }
 watch(
-  () => props.taxReturnId,
+  () => [props.taxReturnId, props.filingYear],
   async () => {
     const current = ++generation
     loading.value = true
+    saved.value = { statements: [], aggregate: {} }
+    carryforwardOpen.value = false
+    carryforwards.value = []
     preview.value = null
     opened.value = null
     editing.value = null
@@ -213,6 +222,20 @@ const saveManual = async () => {
   }
 }
 const deleting = ref(null)
+const carryforwardsSaved = async () => {
+  const current = generation
+  emit('changed')
+  loading.value = true
+  saved.value = { ...saved.value, aggregate: {}, capital_gains: null }
+  error.value = ''
+  try {
+    await refresh()
+  } catch (e) {
+    if (current === generation) error.value = failure(e)
+  } finally {
+    if (current === generation) loading.value = false
+  }
+}
 const remove = async () => {
   const current = generation
   loading.value = true
@@ -254,6 +277,13 @@ const remove = async () => {
           ><Button
             variant="outline"
             :disabled="loading"
+            :aria-expanded="carryforwardOpen"
+            aria-controls="stock-loss-carryforwards"
+            @click="carryforwardOpen = !carryforwardOpen"
+            >{{ hasCarryforwards ? 'Edit carryforward' : 'Add carryforward' }}</Button
+          ><Button
+            variant="outline"
+            :disabled="loading"
             @click="manual = { title: '', capital_result: '' }"
             >Add gain/loss source</Button
           >
@@ -265,8 +295,29 @@ const remove = async () => {
           </div>
         </dl>
         <p class="text-xs text-muted-foreground">
-          Declaration boxes aggregate reported contributions from every source. Saved stock
-          statements are included in the tax estimate.
+          3VG is the final gain after prior-year losses; 3VH is this year's net loss only. Source
+          contributions and saved stock helpers remain before prior-year loss deductions.
+        </p>
+        <p v-if="saved.capital_gains" class="text-sm text-muted-foreground">
+          Current-year gain before carryforward:
+          {{ formatCurrency(saved.capital_gains.current_year_gain) }} · Current-year net loss:
+          {{ formatCurrency(saved.capital_gains.current_year_loss) }}
+        </p>
+        <div
+          v-if="
+            saved.capital_gains && (hasCarryforwards || saved.capital_gains.current_year_loss > 0)
+          "
+          class="rounded-md bg-muted p-3 text-sm space-y-1"
+        >
+          <p>Prior losses used this year: {{ formatCurrency(saved.capital_gains.used) }}</p>
+          <p>Remaining for next year: {{ formatCurrency(saved.capital_gains.remaining) }}</p>
+          <p v-if="saved.capital_gains.expiring > 0">
+            Expiring unused after income year {{ filingYear - 1 }}:
+            {{ formatCurrency(saved.capital_gains.expiring) }}
+          </p>
+        </div>
+        <p v-else-if="hasCarryforwards" class="text-sm text-muted-foreground">
+          Loss usage is unavailable until stock calculations load.
         </p>
         <form v-if="manual" class="space-y-3 rounded border p-4" @submit.prevent="saveManual">
           <Label for="capital-source-name">Source name</Label
@@ -278,7 +329,8 @@ const remove = async () => {
             :disabled="loading"
           />
           <Label for="capital-source-result"
-            >Capital gain / loss (EUR, whole amount; negative for a loss)</Label
+            >Current-year capital gain / loss before prior-year losses (EUR, whole amount; negative
+            for a loss)</Label
           ><Input
             id="capital-source-result"
             v-model="manual.capital_result"
@@ -323,6 +375,17 @@ const remove = async () => {
         </div>
       </CardContent>
     </Card>
+
+    <StockLossCarryforwards
+      v-show="carryforwardOpen"
+      id="stock-loss-carryforwards"
+      :tax-return-id="taxReturnId"
+      :filing-year="filingYear"
+      :calculation="saved.capital_gains"
+      @loaded="carryforwards = $event"
+      @changed="carryforwardsSaved"
+      @done="carryforwardOpen = false"
+    />
 
     <Card v-if="preview">
       <CardHeader

@@ -194,6 +194,10 @@ class TaxReturn(db.Model):
         cascade="all, delete-orphan",
         order_by="CapitalGainStatement.id",
     )
+    capital_loss_carryforwards = db.relationship(
+        "CapitalLossCarryforward", back_populates="tax_return", cascade="all, delete-orphan",
+        order_by="CapitalLossCarryforward.origin_income_year",
+    )
 
     def to_dict(self):
         return {
@@ -337,6 +341,23 @@ class IfuStatement(db.Model):
                 for field in IFU_FIELD_KEYS
             },
         }
+
+
+class CapitalLossCarryforward(db.Model):
+    __tablename__ = "capital_loss_carryforwards"
+    __table_args__ = (
+        db.UniqueConstraint("tax_return_id", "origin_income_year", name="uq_capital_loss_origin"),
+        db.CheckConstraint("amount >= 0", name="ck_capital_loss_amount"),
+    )
+    id = db.Column(db.Integer, primary_key=True)
+    tax_return_id = db.Column(db.Integer, db.ForeignKey("tax_returns.id", ondelete="CASCADE"), nullable=False)
+    origin_income_year = db.Column(db.Integer, nullable=False)
+    amount = db.Column(db.Numeric(12, 2), nullable=False)
+    tax_return = db.relationship("TaxReturn", back_populates="capital_loss_carryforwards")
+
+    def to_dict(self):
+        return {"origin_income_year": self.origin_income_year,
+                "amount": IncomeStatement.amount_to_dict(self.amount)}
 
 
 class CapitalGainStatement(db.Model):

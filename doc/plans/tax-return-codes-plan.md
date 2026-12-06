@@ -1,7 +1,7 @@
 # Remaining tax-return codes: separate implementation plans
 
-Agreed scope, split on 2026-12-05. These documents describe future work;
-creating them does not implement any tax support.
+Agreed scope, split on 2026-12-05. Completed chunks are noted below; the other
+documents describe future work.
 
 Each row is one complete, separately reviewable implementation and commit.
 Choose any row to implement without first completing another row. Keep its
@@ -9,8 +9,8 @@ engine changes, persistence, API, Vue UI, tests and documentation together.
 
 | Chunk | Fields | Standalone result |
 | --- | --- | --- |
-| [Investments and life insurance](tax-return-investments-plan.md) | 2DC, 2CH, 2DH, 2YY, 2ZZ, 2DF; existing 2TR/2BH/2CK interactions | Calculate these IFU amounts, shared allowances, refunds and category-specific social contributions. |
-| [Securities losses](tax-return-capital-losses-plan.md) | 3VH and the resulting 3VG | Enter and use manual loss balances by year, with remaining/expiring amounts. |
+| [Investments and life insurance (done)](archived/tax-return-investments-plan.md) | 2DC, 2CH, 2DH, 2YY, 2ZZ, 2DF; existing 2TR/2BH/2CK interactions | Calculate these IFU amounts, shared allowances, refunds and category-specific social contributions. |
+| [Securities losses (done)](archived/tax-return-capital-losses-plan.md) | 3VH and the resulting 3VG | Enter and use manual loss balances by year, with remaining/expiring amounts. |
 | [Already-taxed property gains](tax-return-property-gains-plan.md) | 3VZ | Enter the annual amount and include it in RFR without taxing it again. |
 | [Net rental profit](tax-return-rental-profit-plan.md) | 4BA | Wire an annual net-profit input into the existing rental calculation. |
 | [Pension reporting](tax-return-pension-reporting-plan.md) | 6QS | Capture the explicit reporting amount and explain its future purpose. |
@@ -77,6 +77,7 @@ change.
 instruction to expand this agreed list. The individual plans carry the relevant
 official sources and concrete acceptance cases. The investment plan explicitly
 records the completed official-calculation check for the 2CH RFR treatment.
-The investment chunk is implemented; the other four chunks remain deferred.
-See [current investment support](../investments.md); the archived snapshot is
-retained as historical context.
+The investment and securities-loss chunks are implemented; the other three
+chunks remain deferred. See [current investment support](../investments.md) and
+[current securities-loss support](../capital-losses.md); the archived snapshot
+is retained as historical context.
