@@ -157,6 +157,7 @@ class TaxReturn(db.Model):
         db.Integer, db.ForeignKey("families.id", ondelete="CASCADE"), nullable=False
     )
     year = db.Column(db.Integer, nullable=False)
+    box_3vz = db.Column(db.Numeric(12, 2), nullable=True)
     has_income_statements = db.Column(db.Boolean, nullable=False, default=False)
     has_donation_statements = db.Column(db.Boolean, nullable=False, default=False)
     has_investment_statements = db.Column(db.Boolean, nullable=False, default=False)
@@ -204,6 +205,7 @@ class TaxReturn(db.Model):
             "id": self.id,
             "family_id": self.family_id,
             "year": self.year,
+            "box_3vz": IncomeStatement.amount_to_dict(self.box_3vz),
             "has_income_statements": self.has_income_statements,
             "has_donation_statements": self.has_donation_statements,
             "has_investment_statements": self.has_investment_statements,

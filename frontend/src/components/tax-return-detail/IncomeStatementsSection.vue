@@ -1,8 +1,9 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Pencil, Trash2 } from 'lucide-vue-next'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import PropertyGainsFields from './PropertyGainsFields.vue'
 
 const props = defineProps({
   family: {
@@ -13,9 +14,24 @@ const props = defineProps({
     type: Array,
     required: true,
   },
+  taxReturnId: { type: Number, required: true },
+  filingYear: { type: Number, required: true },
+  propertyGain: { type: String, default: null },
+  employmentEnabled: { type: Boolean, default: true },
 })
 
-defineEmits(['add', 'edit', 'delete'])
+const emit = defineEmits(['add', 'edit', 'delete', 'property-gains-changed'])
+const propertyGainsOpen = ref(props.propertyGain !== null)
+watch(
+  () => [props.taxReturnId, props.filingYear, props.propertyGain],
+  () => {
+    propertyGainsOpen.value = props.propertyGain !== null
+  },
+)
+const propertyGainsSaved = (data) => {
+  propertyGainsOpen.value = data.box_3vz !== null
+  emit('property-gains-changed', data)
+}
 
 const rows = computed(() => {
   const taxpayer1 = props.statements.filter((statement) => statement.taxpayer_role === 'taxpayer1')
@@ -30,15 +46,25 @@ const rows = computed(() => {
 
 <template>
   <Card class="w-full">
-    <CardHeader class="flex flex-row items-center justify-between gap-4">
+    <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-4">
       <CardTitle>Income statements</CardTitle>
-      <Button @click="$emit('add')">Add income statement</Button>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          v-if="!propertyGainsOpen"
+          variant="outline"
+          aria-controls="property-gains-fields"
+          :aria-expanded="propertyGainsOpen"
+          @click="propertyGainsOpen = true"
+          >{{ propertyGain === null ? 'Add property gains' : 'Edit property gains' }}</Button
+        >
+        <Button v-if="employmentEnabled" @click="$emit('add')">Add income statement</Button>
+      </div>
     </CardHeader>
     <CardContent>
-      <div v-if="rows.length === 0" class="text-sm text-muted-foreground">
-        No income statements added yet.
+      <div v-if="employmentEnabled && rows.length === 0" class="text-sm text-muted-foreground">
+        No employment income statements added yet.
       </div>
-      <div v-else class="overflow-x-auto">
+      <div v-else-if="employmentEnabled" class="overflow-x-auto">
         <table class="w-full border-collapse text-left text-sm">
           <thead>
             <tr class="border-b">
@@ -102,6 +128,13 @@ const rows = computed(() => {
           </tbody>
         </table>
       </div>
+      <PropertyGainsFields
+        v-if="propertyGainsOpen"
+        :tax-return-id="taxReturnId"
+        :filing-year="filingYear"
+        @changed="propertyGainsSaved"
+        @cancel="propertyGainsOpen = false"
+      />
     </CardContent>
   </Card>
 </template>

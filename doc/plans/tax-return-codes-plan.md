@@ -11,7 +11,7 @@ engine changes, persistence, API, Vue UI, tests and documentation together.
 | --- | --- | --- |
 | [Investments and life insurance (done)](archived/tax-return-investments-plan.md) | 2DC, 2CH, 2DH, 2YY, 2ZZ, 2DF; existing 2TR/2BH/2CK interactions | Calculate these IFU amounts, shared allowances, refunds and category-specific social contributions. |
 | [Securities losses (done)](archived/tax-return-capital-losses-plan.md) | 3VH and the resulting 3VG | Enter and use manual loss balances by year, with remaining/expiring amounts. |
-| [Already-taxed property gains](tax-return-property-gains-plan.md) | 3VZ | Enter the annual amount and include it in RFR without taxing it again. |
+| [Already-taxed property gains (done)](archived/tax-return-property-gains-plan.md) | 3VZ | Enter the annual amount and include it in RFR without taxing it again. |
 | [Net rental profit](tax-return-rental-profit-plan.md) | 4BA | Wire an annual net-profit input into the existing rental calculation. |
 | [Pension reporting](tax-return-pension-reporting-plan.md) | 6QS | Capture the explicit reporting amount and explain its future purpose. |
 
@@ -45,9 +45,9 @@ would leave some entered combinations incorrectly taxed.
 
 ## How the chunks remain independent
 
-**Annual amounts.** The 3VZ, 4BA and 6QS plans use the same eventual annual
-amounts card and GET/PUT API. Whichever is implemented first introduces that
-small shell with only its field. Each later chunk extends it with its own
+**Annual amounts.** The 3VZ chunk introduced the annual amounts GET/PUT API,
+with opt-in property-gain fields inside Income statements. The 4BA and 6QS chunks
+extend the annual API with their own
 nullable column, payload key and UI field. No chunk requires placeholder
 fields or code for an unimplemented sibling. Updates must preserve sibling
 values when their keys are omitted; annual amounts are independent of
@@ -77,7 +77,8 @@ change.
 instruction to expand this agreed list. The individual plans carry the relevant
 official sources and concrete acceptance cases. The investment plan explicitly
 records the completed official-calculation check for the 2CH RFR treatment.
-The investment and securities-loss chunks are implemented; the other three
-chunks remain deferred. See [current investment support](../investments.md) and
-[current securities-loss support](../capital-losses.md); the archived snapshot
-is retained as historical context.
+The investment, securities-loss and 3VZ chunks are implemented; 4BA and 6QS
+remain deferred. See [current investment support](../investments.md),
+[current securities-loss support](../capital-losses.md) and
+[current 3VZ support](../property-gains.md); the archived snapshot is retained
+as historical context.

@@ -58,7 +58,7 @@ function mountDetail(t, getOverride = () => undefined) {
     return { estimate, estimationLoading, estimationError, loading, unavailable, taxReturn,
       incomeStatements, incomeStatementSaved, donationStatementSaved, ifuStatementSaved,
       deleteIncomeStatement, deleteDonationStatement, deleteIfuStatement, settingsSaved,
-      stockStatementsSaved, showDonationCarryforwards, donationCarryforwards }`,
+      refreshEstimate, propertyGainsSaved, statementTabs, showDonationCarryforwards, donationCarryforwards }`,
   )
   const view = scope.run(() => setup(
     Vue.computed, (callback) => { unmount = callback }, Vue.ref, Vue.watch,
@@ -78,7 +78,7 @@ test('initial load and every saved/deleted statement refresh the estimate', asyn
     view.incomeStatementSaved, view.incomeStatementSaved,
     view.donationStatementSaved, view.donationStatementSaved,
     view.ifuStatementSaved, view.ifuStatementSaved,
-    view.stockStatementsSaved,
+    view.refreshEstimate,
     () => view.deleteIncomeStatement({ id: 11 }),
     () => view.deleteDonationStatement({ id: 12 }),
     () => view.deleteIfuStatement({ id: 13 }),
@@ -94,6 +94,23 @@ test('initial load and every saved/deleted statement refresh the estimate', asyn
   assert.ok(requests.includes('/api/ifu-statements/13'))
 })
 
+test('property gains keep Income statements accessible without employment and refresh the estimate on save/removal', async (t) => {
+  const { view, requests } = mountDetail(t, (url) => {
+    if (url.endsWith('/tax-returns')) return { data: [{ id: 1, year: 2026, has_income_statements: false, box_3vz: '10000.00' }] }
+  })
+  await flush()
+  assert.deepEqual(view.statementTabs.value, [{ value: 'income', label: 'Income statements', count: 1 }])
+  assert.ok(!requests.some((url) => url.endsWith('/income-statements')))
+  view.propertyGainsSaved({ box_3vz: '20000.00' })
+  await flush()
+  assert.equal(view.taxReturn.value.box_3vz, '20000.00')
+  assert.equal(requests.filter((url) => url.endsWith('/estimation')).length, 2)
+  view.propertyGainsSaved({ box_3vz: null })
+  await flush()
+  assert.deepEqual(view.statementTabs.value, [])
+  assert.equal(requests.filter((url) => url.endsWith('/estimation')).length, 3)
+})
+
 for (const outcome of ['success', 'failure']) {
   test(`stock changes refresh the estimate and ignore an older ${outcome} for the same return`, async (t) => {
     const old = deferred()
@@ -103,7 +120,7 @@ for (const outcome of ['success', 'failure']) {
       if (url.endsWith('/estimation') && count === 2) return current.promise
     })
     await flush()
-    view.stockStatementsSaved()
+    view.refreshEstimate()
     assert.equal(requests.filter((url) => url.endsWith('/estimation')).length, 2)
     if (outcome === 'success') old.resolve({ data: { net_taxes: 100 } })
     else old.reject({ response: { data: { error: 'Old failure' } } })

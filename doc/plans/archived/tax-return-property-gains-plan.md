@@ -1,11 +1,18 @@
 # Already-taxed property gains: 3VZ
 
+STATUS: DONE
+
+Implemented on 2026-12-06. See [current 3VZ support](../../property-gains.md)
+for the rules, opt-in Income statements form and annual-amounts API. Verified
+with the backend and frontend suites, migration round trips, production build
+and lint checks.
+
 ## Outcome and independence
 
 Let a user enter the annual 3VZ amount and include it in reference fiscal income
 (RFR), without charging income tax or social contributions again. This is a
 complete standalone change; none of the other
-[tax-code chunks](tax-return-codes-plan.md) must land first.
+[tax-code chunks](../tax-return-codes-plan.md) must land first.
 
 Cover filing years **2021–2027**, reporting income years 2020–2026. Accept the
 annual declared amount, not sale proceeds or an estimate calculated from the
@@ -21,10 +28,10 @@ high-income contribution calculation is included.
 2. Add a nullable decimal `box_3vz` annual amount on the tax return, serialization
    and validated GET/PUT annual-amounts access. Preserve archive protections and
    existing nonnegative monetary precision rules. Existing records stay unset.
-3. Introduce a small **Annual amounts** card below the tax summary if it does not
-   exist; otherwise extend it. Include only this chunk's field and explanatory
-   text that the gain was already taxed and is reported for RFR. The card/API
-   need not wait for 4BA or 6QS.
+3. In **Income statements**, add **Add property gains** to reveal 3VZ fields.
+   Keep saved amounts visible for editing, with save, cancel and removal actions.
+   Explain that the gain was already taxed and is reported for RFR. This UI and
+   the annual-amounts API need not wait for 4BA or 6QS.
 4. Wire the stored amount through `app/service/tax_service.py` and refresh the
    estimate after successful edits. Clear stale values on errors and show save
    failures without losing user input.

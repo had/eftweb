@@ -8,6 +8,7 @@ export function taxReturnFieldGroups({
   ifu = [],
   ifuGroups = [],
   stocks = {},
+  annual = {},
 } = {}) {
   const groups = []
   const addGroup = (title, entries) => {
@@ -90,6 +91,10 @@ export function taxReturnFieldGroups({
     'Stock gains/losses',
     Object.entries(stockLabels).map(([code, label]) => ({ code, label, amount: stocks[code] })),
   )
+
+  addGroup('Property gains', [
+    { code: '3VZ', label: 'Already-taxed property gains', amount: annual.box_3vz },
+  ])
 
   return { groups, pendingDonations: [...new Set(pendingDonations)] }
 }

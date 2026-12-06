@@ -7,6 +7,7 @@ from .capital_gains import calculate_capital_gains
 from .donations import DONATION_BOXES, calculate_donations
 from .income_tax import calculate_income_tax, cap_family_quotient
 from .investment_income import LIFE_SHARE, calculate_investments
+from .monetary import required_monetary_amount
 from .rental_income import calculate_furnished_rental_income, calculate_rental_income
 from .tax_credits import calculate_daycare_credit, calculate_home_services_credit
 
@@ -53,6 +54,7 @@ class TaxField(Enum):
     LIFE_INSURANCE_2BH_SHARE = "life_insurance_2bh_share"
     CAPITAL_GAIN_3VG = "capital_gain_3VG"
     CAPITAL_LOSS_3VH = "capital_loss_3VH"
+    PROPERTY_GAIN_3VZ = "property_gain_3VZ"
     REAL_RENTAL_PROFIT_4BA = "real_rental_profit_4BA"
     REAL_RENTAL_INCOME_DEFICIT_4BB = "real_rental_income_deficit_4BB"
     RENTAL_INCOME_GLOBAL_DEFICIT_4BC = "rental_income_global_deficit_4BC"
@@ -319,11 +321,16 @@ class TaxSimulator:
         self.state[TaxField.INVESTMENT_INCOME_TAX] = tax_round(self.state[TaxField.TAXABLE_INVESTMENT_INCOME] * 0.128)
 
     def compute_reference_fiscal_income(self):
+        # Already taxed at disposal: report once in RFR, outside every tax base.
+        property_gain = float(required_monetary_amount(
+            self.state.get(TaxField.PROPERTY_GAIN_3VZ, 0), "3VZ",
+            decimal_places=None, max_amount=None,
+        ))
         self.state[TaxField.REFERENCE_FISCAL_INCOME] = max(self.state[TaxField.TOTAL_NET_INCOME] \
                                                            + self.state[TaxField.TAXABLE_INVESTMENT_INCOME] \
                                                            + self.investments["totals"]["2DH"] \
                                                            + self.capital_gains["taxable_gain"],
-                                                           0)
+                                                           0) + property_gain
 
     def _compute_income_tax(self, household_shares):
         result = calculate_income_tax(

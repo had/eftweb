@@ -43,13 +43,14 @@ const loadFields = async () => {
   const base = `/api/tax-returns/${taxReturn.id}`
   const get = async (enabled, path, empty = []) => (enabled ? (await axios.get(path)).data : empty)
   try {
-    const [income, donations, donationTypes, ifu, ifuGroups, stocks] = await Promise.all([
+    const [income, donations, donationTypes, ifu, ifuGroups, stocks, annual] = await Promise.all([
       get(taxReturn.has_income_statements, `${base}/income-statements`),
       get(taxReturn.has_donation_statements, `${base}/donation-statements`),
       get(taxReturn.has_donation_statements, `/api/donation-types?filing_year=${taxReturn.year}`),
       get(taxReturn.has_investment_statements, `${base}/ifu-statements`),
       get(taxReturn.has_investment_statements, '/api/ifu-fields'),
       get(taxReturn.has_stock_statements, `${base}/capital-gain-statements`, {}),
+      get(true, `${base}/annual-amounts`),
     ])
     if (current !== generation) return
     const result = taxReturnFieldGroups({
@@ -59,6 +60,7 @@ const loadFields = async () => {
       ifu,
       ifuGroups,
       stocks: stocks.aggregate,
+      annual,
     })
     groups.value = result.groups
     pendingDonations.value = result.pendingDonations

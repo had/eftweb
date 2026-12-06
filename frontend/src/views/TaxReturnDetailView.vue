@@ -71,10 +71,15 @@ const loadTaxEstimation = async (taxReturnId, generation) => {
   }
 }
 
-const stockStatementsSaved = () => {
+const refreshEstimate = () => {
   if (!taxReturn.value) return
   estimate.value = null
   void loadTaxEstimation(taxReturn.value.id, loadGeneration)
+}
+
+const propertyGainsSaved = (data) => {
+  taxReturn.value = { ...taxReturn.value, box_3vz: data.box_3vz }
+  refreshEstimate()
 }
 
 const loadTaxReturn = async () => {
@@ -193,10 +198,10 @@ const statementTabs = computed(() =>
       label: 'Stock gains/losses',
       count: stockStatementCount.value,
     },
-    taxReturn.value?.has_income_statements && {
+    (taxReturn.value?.has_income_statements || taxReturn.value?.box_3vz != null) && {
       value: 'income',
       label: 'Income statements',
-      count: incomeStatements.value.length,
+      count: incomeStatements.value.length + (taxReturn.value.box_3vz != null ? 1 : 0),
     },
     taxReturn.value?.has_donation_statements && {
       value: 'donations',
@@ -325,16 +330,21 @@ const deleteIfuStatement = async (statement) => {
             :tax-return-id="taxReturn.id"
             :filing-year="taxReturn.year"
             @count="stockStatementCount = $event"
-            @changed="stockStatementsSaved"
+            @changed="refreshEstimate"
           />
         </TabsContent>
         <TabsContent value="income" class="mt-0 focus-visible:outline-none">
           <IncomeStatementsSection
             :family="family"
             :statements="incomeStatements"
+            :tax-return-id="taxReturn.id"
+            :filing-year="taxReturn.year"
+            :property-gain="taxReturn.box_3vz"
+            :employment-enabled="taxReturn.has_income_statements"
             @add="openIncomeStatementForm"
             @edit="editIncomeStatement"
             @delete="deleteIncomeStatement"
+            @property-gains-changed="propertyGainsSaved"
           />
         </TabsContent>
         <TabsContent value="donations" class="mt-0 focus-visible:outline-none">
@@ -363,7 +373,7 @@ const deleteIfuStatement = async (statement) => {
             :estimate="estimate"
             @loaded="donationCarryforwards = $event"
             @done="showDonationCarryforwards = false"
-            @changed="stockStatementsSaved"
+            @changed="refreshEstimate"
           />
         </TabsContent>
         <TabsContent value="investments" class="mt-0 focus-visible:outline-none">

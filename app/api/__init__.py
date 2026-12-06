@@ -3,6 +3,7 @@ from flask import Blueprint
 api = Blueprint("api", __name__)
 
 from . import (  # noqa: E402
+    annual_amounts,
     api_routes,
     real_estate,  # noqa: E402, F401
     stock_export,

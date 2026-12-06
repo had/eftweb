@@ -158,6 +158,8 @@ def estimate_tax(tax_return_id):
             tax_return.capital_gain_statements if tax_return.has_stock_statements else [],
             filing_year=tax_return.year,
         )
+        if tax_return.box_3vz is not None:
+            tax_input[TaxField.PROPERTY_GAIN_3VZ] = float(tax_return.box_3vz)
         balances = (
             {
                 balance.origin_income_year: balance.amount

@@ -106,7 +106,7 @@ const submit = async () => {
           <p class="font-medium">Information groups</p>
           <label class="flex items-center gap-2"
             ><input v-model="configuration.has_income_statements" type="checkbox" /> Income
-            statements</label
+            statements (employment and property gains)</label
           >
           <label class="flex items-center gap-2"
             ><input v-model="configuration.has_donation_statements" type="checkbox" /> Donation

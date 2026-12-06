@@ -85,6 +85,11 @@ test('empty inputs and amounts rounding to zero produce no fields', () => {
   assert.deepEqual(taxReturnFieldGroups({ stocks: { '3VG': '0.49' } }).groups, [])
 })
 
+test('annual 3VZ is included independently of statement groups and rounds for declaration', () => {
+  assert.deepEqual(fields(taxReturnFieldGroups({ annual: { box_3vz: '10000.50' } })), { '3VZ': 10001 })
+  assert.deepEqual(taxReturnFieldGroups({ annual: { box_3vz: null } }).groups, [])
+})
+
 test('does not invent unpublished donation codes or silently drop unknown rules', () => {
   const donations = [{ donation_type: 'public_interest', amount: '123' }]
   const result = taxReturnFieldGroups({
@@ -149,14 +154,15 @@ test('loads enabled groups on opening and refreshes saved totals on reopening', 
   const requests = []
   const { view } = mountDrawer(t, async (url) => {
     requests.push(url)
+    if (url.endsWith('/annual-amounts')) return { data: {} }
     return {
-      data: [{ taxpayer_role: 'taxpayer1', known_employment_income: requests.length * 100 }],
+      data: [{ taxpayer_role: 'taxpayer1', known_employment_income: requests.filter((path) => path.endsWith('/income-statements')).length * 100 }],
     }
   })
   assert.equal(requests.length, 0)
   view.open.value = true
   await flush()
-  assert.deepEqual(requests, ['/api/tax-returns/1/income-statements'])
+  assert.deepEqual(requests, ['/api/tax-returns/1/income-statements', '/api/tax-returns/1/annual-amounts'])
   assert.equal(view.groups.value[0].fields[0].amount, 100)
   view.open.value = false
   await flush()
@@ -167,7 +173,7 @@ test('loads enabled groups on opening and refreshes saved totals on reopening', 
 
 test('a late response cannot replace fields for the newly selected return', async (t) => {
   let resolveOld
-  const { view, props } = mountDrawer(t, (url) =>
+  const { view, props } = mountDrawer(t, (url) => url.endsWith('/annual-amounts') ? Promise.resolve({ data: {} }) :
     url.includes('/1/')
       ? new Promise((resolve) => {
           resolveOld = resolve
@@ -182,6 +188,27 @@ test('a late response cannot replace fields for the newly selected return', asyn
   await flush()
   assert.equal(view.groups.value[0].fields[0].amount, 222)
   assert.equal(view.loading.value, false)
+})
+
+test('drawer loads annual amounts with every statement group off and refreshes on reopen', async (t) => {
+  let amount = '10000'
+  const requests = []
+  const { view, props } = mountDrawer(t, async (url) => {
+    requests.push(url)
+    return { data: { box_3vz: amount } }
+  })
+  props.taxReturn = { id: 1, year: 2026 }
+  view.open.value = true
+  await flush()
+  assert.deepEqual(requests, ['/api/tax-returns/1/annual-amounts'])
+  assert.equal(view.groups.value[0].fields[0].code, '3VZ')
+  assert.equal(view.groups.value[0].fields[0].amount, 10000)
+  view.open.value = false
+  await flush()
+  amount = '20000'
+  view.open.value = true
+  await flush()
+  assert.equal(view.groups.value[0].fields[0].amount, 20000)
 })
 
 test('failed loads clear previous values and allow retry', async (t) => {
