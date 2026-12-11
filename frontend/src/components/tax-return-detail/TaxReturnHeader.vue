@@ -17,7 +17,7 @@ defineEmits(['edit-settings'])
     <div>
       <h1 class="text-3xl font-bold">Tax return {{ year }}</h1>
       <p class="mt-1 text-sm text-muted-foreground">
-        Filing year {{ year }} · income and donations paid in {{ Number(year) - 1 }}
+        Filing year {{ year }} · income and income-tax donations paid in {{ Number(year) - 1 }}
       </p>
     </div>
     <div class="flex items-center gap-2">

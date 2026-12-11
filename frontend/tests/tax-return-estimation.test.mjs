@@ -173,6 +173,22 @@ test('estimation errors leave the return and its statements available', async (t
   assert.match(view.estimationError.value, /2026/)
 })
 
+test('IFI-only returns expose the IFI tab and keep partial estimation results', async (t) => {
+  const { view } = mountDetail(t, (url) => {
+    if (url.endsWith('/tax-returns')) return { data: [{ id: 1, year: 2026, has_real_estate_fortune: true }] }
+    if (url.endsWith('/estimation')) return { data: {
+      income_tax: { status: 'error', error: 'Invalid income' },
+      real_estate_fortune: { status: 'ready', estimated_ifi: '1475.00' },
+    } }
+  })
+  await flush()
+  assert.deepEqual(view.statementTabs.value, [{ value: 'real-estate-fortune', label: 'Real estate fortune (IFI)', count: 0 }])
+  assert.equal(view.estimate.value.real_estate_fortune.estimated_ifi, '1475.00')
+  assert.equal(view.estimate.value.income_tax.error, 'Invalid income')
+  assert.equal(view.estimationError.value, '')
+  assert.equal(view.unavailable.value, false)
+})
+
 test('unavailable donation rules do not hide the tax return or its saved statements', async (t) => {
   const { view } = mountDetail(t, (url) => {
     if (url === '/api/donation-types') return Promise.reject({
@@ -334,6 +350,24 @@ test('summary renders loading placeholders and unavailable estimates', async () 
   assert.match(error, /Unavailable for 2026/)
   assert.match(error, /—/)
   assert.doesNotMatch(error, /€0\.00/)
+})
+
+test('summary presents each calculation error independently with no zero substitute', async () => {
+  const ifiOnly = await renderToString(Vue.createSSRApp(Summary, { estimate: {
+    income_tax: { status: 'error', error: 'Invalid income' },
+    real_estate_fortune: { status: 'ready', estimated_ifi: '1475.00', provisional: true },
+  } }))
+  assert.match(ifiOnly, /Income tax: Invalid income/)
+  assert.match(ifiOnly, /€1,475\.00/)
+  assert.match(ifiOnly, /Provisional IFI estimate/)
+  assert.doesNotMatch(ifiOnly, /€0\.00/)
+  const incomeOnly = await renderToString(Vue.createSSRApp(Summary, { estimate: {
+    net_taxes: 100, income_tax: { status: 'ready' },
+    real_estate_fortune: { status: 'error', error: 'Invalid IFI' },
+  } }))
+  assert.match(incomeOnly, /IFI: Invalid IFI/)
+  assert.match(incomeOnly, /€100\.00/)
+  assert.doesNotMatch(incomeOnly, /€0\.00/)
 })
 
 const detailedEstimate = {

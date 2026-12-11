@@ -1,11 +1,14 @@
 from collections import defaultdict
 from decimal import Decimal
 
+from flask import current_app
+
 from app import db
 from app.family.models import TaxReturn
 from easyfrenchtax import TaxField, TaxInfoFlag, TaxSimulator
 from easyfrenchtax.donations import DONATION_BOXES, donation_rules
 from easyfrenchtax.investment_income import DEFERRED_BOXES, INVESTMENT_BOXES, LIFE_SHARE
+from easyfrenchtax.real_estate_fortune import calculate_real_estate_fortune
 from easyfrenchtax.tax_simulator import tax_round, year_tax_parameters
 
 from .stock_tax import aggregate
@@ -46,9 +49,9 @@ def _prepare_tax_input(
     }
 
     for statement in income_statements:
-        amounts[salary_fields[statement.taxpayer_role]] += (
-            statement.known_employment_income or Decimal(0)
-        )
+        amounts[
+            salary_fields[statement.taxpayer_role]
+        ] += statement.known_employment_income or Decimal(0)
     for statement in donation_statements:
         box = donation_rules(filing_year).box(statement.donation_type, statement.payment_period)
         amounts[donation_fields[box]] += statement.amount or Decimal(0)
@@ -137,12 +140,52 @@ def _calculation_details(simulator):
 
 
 def estimate_tax(tax_return_id):
-    """Estimate an active return using supported fields and filing-year rates."""
+    """Estimate both taxes independently within the same annual return."""
     tax_return = db.session.get(TaxReturn, tax_return_id)
     if tax_return is None:
         raise TaxEstimationError("Tax return not found", 404)
     if tax_return.is_archived or tax_return.family.is_archived:
         raise TaxEstimationError("Tax return or family is archived", 410)
+    result = {}
+    try:
+        result.update(_estimate_income_tax(tax_return))
+        result["income_tax"] = {"status": "ready", "error": None}
+    except Exception as error:
+        # A calculation failure must not discard the other tax's valid result.
+        message = (
+            str(error)
+            if isinstance(error, (TaxEstimationError, ValueError))
+            else "Income-tax estimation failed. Check the income inputs and retry."
+        )
+        current_app.logger.exception("Income-tax estimation failed for return %s", tax_return_id)
+        result["income_tax"] = {"status": "error", "error": message}
+    if not tax_return.has_real_estate_fortune:
+        result["real_estate_fortune"] = {"status": "disabled"}
+    elif tax_return.real_estate_fortune is None:
+        result["real_estate_fortune"] = {"status": "unprepared"}
+    else:
+        try:
+            for donation in tax_return.real_estate_fortune.donations:
+                if donation.amount and donation.income_donation and donation.income_donation.amount:
+                    raise ValueError(
+                        "A linked IFI donation is also allocated to income tax. Correct the duplicate allocation."
+                    )
+            result["real_estate_fortune"] = calculate_real_estate_fortune(
+                tax_return.year, tax_return.real_estate_fortune.to_dict()
+            )
+        except Exception as error:
+            message = (
+                str(error)
+                if isinstance(error, ValueError)
+                else "IFI estimation failed. Check the IFI inputs and retry."
+            )
+            current_app.logger.exception("IFI estimation failed for return %s", tax_return_id)
+            result["real_estate_fortune"] = {"status": "error", "error": message}
+    return result
+
+
+def _estimate_income_tax(tax_return):
+    """Existing income-tax fields retain their successful response shape."""
     if tax_return.year not in year_tax_parameters:
         raise TaxEstimationError(
             f"Tax estimation is unavailable for filing year {tax_return.year}", 422
@@ -188,12 +231,14 @@ def estimate_tax(tax_return_id):
             debug=False,
             donation_carryforwards=balances,
             investment_statements=investment_statements,
-            capital_loss_carryforwards={
-                balance.origin_income_year: balance.amount
-                for balance in tax_return.capital_loss_carryforwards
-            }
-            if tax_return.has_stock_statements
-            else {},
+            capital_loss_carryforwards=(
+                {
+                    balance.origin_income_year: balance.amount
+                    for balance in tax_return.capital_loss_carryforwards
+                }
+                if tax_return.has_stock_statements
+                else {}
+            ),
         )
     except ValueError as error:
         raise TaxEstimationError(str(error), 422) from error

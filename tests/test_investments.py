@@ -229,7 +229,11 @@ def test_api_can_save_missing_allocation_then_resolve_estimate(investment_app):
     assert response.status_code == 201
     statement_id = response.get_json()["id"]
     assert response.get_json()[LIFE_SHARE] is None
-    assert client.get(f"{url}/estimation").status_code == 422
+    incomplete = client.get(f"{url}/estimation")
+    assert incomplete.status_code == 200
+    assert incomplete.json["income_tax"]["status"] == "error"
+    assert "life insurance" in incomplete.json["income_tax"]["error"]
+    assert "net_taxes" not in incomplete.json
     for share, social in (("0.00", 172), ("1000", 186)):
         response = client.put(
             f"/api/ifu-statements/{statement_id}", json={**payload, LIFE_SHARE: share}

@@ -33,6 +33,7 @@ const configurationLabels = (taxReturn) => [
   taxReturn.has_donation_statements && 'Donations',
   taxReturn.has_investment_statements && 'Investments',
   taxReturn.has_stock_statements && 'Stock gains/losses',
+  taxReturn.has_real_estate_fortune && 'IFI',
 ].filter(Boolean)
 
 const toggleArchived = () => {

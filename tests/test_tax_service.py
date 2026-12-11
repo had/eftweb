@@ -368,12 +368,17 @@ def test_estimation_errors_do_not_invoke_simulator(app, tax_return, monkeypatch,
         tax_return.family.is_archived = True
     else:
         tax_return.year = 2099
-        status = 422
+        status = 200
     db.session.commit()
 
     response = app.test_client().get(f"/api/tax-returns/{return_id}/estimation")
     assert response.status_code == status
+    if condition == "unsupported_year":
+        result = response.get_json()
+        assert result["income_tax"]["status"] == "error"
+        assert "2099" in result["income_tax"]["error"]
+        assert "net_taxes" not in result
+        assert result["real_estate_fortune"]["status"] == "disabled"
+        return
     assert set(response.get_json()) == {"error"}
     assert response.get_json()["error"]
-    if condition == "unsupported_year":
-        assert "2099" in response.get_json()["error"]

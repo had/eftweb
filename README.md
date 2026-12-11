@@ -20,7 +20,11 @@ Apply migrations before starting an updated backend:
 `FLASK_APP=launcher.py uv run flask db upgrade`.
 The donation migration adds payment periods and manual carryforward balances;
 existing donations whose period affects tax treatment default to the earlier
-period. Back up an existing database before applying schema updates.
+period. The IFI migration adds annual property, debt and donation snapshots and
+an opt-in return setting; existing returns remain disabled without backfilling
+inventory values. Back up an existing database before applying schema updates.
+The subsequent IFI filing-category migration adds nullable property and recipient
+classifications; existing records keep their amounts and remain unclassified.
 
 ## Tax estimation parameters
 

@@ -28,7 +28,7 @@ const loadTaxReturns = async () => {
   try {
     const response = await axios.get(`/api/families/${familyStore.familyId}/tax-returns`, { params: { archived: showArchived.value } })
     taxReturns.value = response.data
-  } catch (requestError) {
+  } catch {
     error.value = 'Failed to load tax returns. Please try again.'
   } finally {
     loading.value = false
@@ -53,6 +53,7 @@ const configurationLabels = (taxReturn) => [
   taxReturn.has_donation_statements && 'Donations',
   taxReturn.has_investment_statements && 'Investments',
   taxReturn.has_stock_statements && 'Stock gains/losses',
+  taxReturn.has_real_estate_fortune && 'IFI',
 ].filter(Boolean)
 </script>
 

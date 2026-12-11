@@ -13,6 +13,7 @@ import DonationStatementsSection from '@/components/tax-return-detail/DonationSt
 import IncomeStatementsSection from '@/components/tax-return-detail/IncomeStatementsSection.vue'
 import InvestmentStatementsSection from '@/components/tax-return-detail/InvestmentStatementsSection.vue'
 import StockTaxSection from '@/components/tax-return-detail/StockTaxSection.vue'
+import RealEstateFortuneSection from '@/components/tax-return-detail/RealEstateFortuneSection.vue'
 import TaxReturnHeader from '@/components/tax-return-detail/TaxReturnHeader.vue'
 import TaxReturnSummary from '@/components/tax-return-detail/TaxReturnSummary.vue'
 import TaxReturnFieldsDrawer from '@/components/tax-return-detail/TaxReturnFieldsDrawer.vue'
@@ -39,6 +40,7 @@ const editingDonationStatement = ref(null)
 const showIfuStatementForm = ref(false)
 const editingIfuStatement = ref(null)
 const stockStatementCount = ref(0)
+const ifiAssetCount = ref(0)
 const keepIncomeTab = ref(false)
 const activeStatementTab = ref(null)
 const estimate = ref(null)
@@ -59,11 +61,10 @@ const loadTaxEstimation = async (taxReturnId, generation) => {
   estimationError.value = ''
   try {
     const response = await axios.get(`/api/tax-returns/${taxReturnId}/estimation`)
-    console.log('Raw tax result:', response.data.tax_result)
-    console.log('Tax flags:', response.data.flags)
     if (isCurrent()) estimate.value = response.data
   } catch (error) {
     if (isCurrent()) {
+      estimate.value = null
       estimationError.value =
         error.response?.data?.error || 'Tax estimation is unavailable. Please try again.'
     }
@@ -100,6 +101,7 @@ const loadTaxReturn = async () => {
   ifuStatements.value = []
   ifuFieldGroups.value = []
   stockStatementCount.value = 0
+  ifiAssetCount.value = 0
   keepIncomeTab.value = false
   unavailable.value = false
   estimate.value = null
@@ -223,6 +225,11 @@ const statementTabs = computed(() =>
       label: 'Investment statements',
       count: ifuStatements.value.length,
     },
+    taxReturn.value?.has_real_estate_fortune && {
+      value: 'real-estate-fortune',
+      label: 'Real estate fortune (IFI)',
+      count: ifiAssetCount.value,
+    },
   ].filter(Boolean),
 )
 
@@ -341,6 +348,20 @@ const deleteIfuStatement = async (statement) => {
             :filing-year="taxReturn.year"
             @count="stockStatementCount = $event"
             @changed="refreshEstimate"
+          />
+        </TabsContent>
+        <TabsContent value="real-estate-fortune" class="mt-0 focus-visible:outline-none">
+          <RealEstateFortuneSection
+            v-if="taxReturn.has_real_estate_fortune"
+            :key="taxReturn.id"
+            :tax-return-id="taxReturn.id"
+            :family-id="familyStore.familyId"
+            :filing-year="taxReturn.year"
+            :estimate="estimate"
+            :estimation-loading="estimationLoading"
+            :estimation-error="estimationError"
+            @changed="refreshEstimate"
+            @count="ifiAssetCount = $event"
           />
         </TabsContent>
         <TabsContent value="income" class="mt-0 focus-visible:outline-none">

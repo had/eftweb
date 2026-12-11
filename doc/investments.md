@@ -60,8 +60,10 @@ At equal rates, an unknown split can remain unallocated and use a combined base.
 Inferred splits never overwrite the source input.
 
 Missing required allocations or contradictory markers within fully supported
-IFUs stop estimation with an actionable error. Source amounts remain saveable
-for correction. 2DF removes covered social income once, without another income
+IFUs stop the income-tax calculation with an actionable error. The shared
+estimation endpoint reports this in `income_tax.status/error`, while an independent
+IFI result remains available. Source amounts remain saveable for correction.
+2DF removes covered social income once, without another income
 entry or a CSG deduction.
 
 ## Partial estimates

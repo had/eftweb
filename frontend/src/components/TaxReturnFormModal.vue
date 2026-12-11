@@ -26,6 +26,7 @@ const configuration = ref({
   has_donation_statements: false,
   has_investment_statements: false,
   has_stock_statements: false,
+  has_real_estate_fortune: false,
 })
 const error = ref('')
 const loading = ref(false)
@@ -40,6 +41,7 @@ watch(
         has_donation_statements: props.taxReturn?.has_donation_statements ?? false,
         has_investment_statements: props.taxReturn?.has_investment_statements ?? false,
         has_stock_statements: props.taxReturn?.has_stock_statements ?? false,
+        has_real_estate_fortune: props.taxReturn?.has_real_estate_fortune ?? false,
       }
       error.value = ''
     }
@@ -100,7 +102,8 @@ const submit = async () => {
           />
         </div>
         <p class="text-sm text-muted-foreground">
-          Covers income and donations paid in {{ Number(year) - 1 }}.
+          Covers income and income-tax donations paid in {{ Number(year) - 1 }}. IFI uses property
+          values and debt on January 1, {{ year }} and its own donation period.
         </p>
         <div class="space-y-3">
           <p class="font-medium">Information groups</p>
@@ -119,6 +122,10 @@ const submit = async () => {
           <label class="flex items-center gap-2"
             ><input v-model="configuration.has_stock_statements" type="checkbox" /> Stock
             gains/losses</label
+          >
+          <label class="flex items-center gap-2"
+            ><input v-model="configuration.has_real_estate_fortune" type="checkbox" /> Real estate
+            fortune (IFI)</label
           >
         </div>
         <p v-if="error" class="text-sm text-destructive">{{ error }}</p>

@@ -163,9 +163,14 @@ class TaxReturn(db.Model):
     has_donation_statements = db.Column(db.Boolean, nullable=False, default=False)
     has_investment_statements = db.Column(db.Boolean, nullable=False, default=False)
     has_stock_statements = db.Column(db.Boolean, nullable=False, default=False)
+    has_real_estate_fortune = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     is_archived = db.Column(db.Boolean, nullable=False, default=False)
 
     family = db.relationship("Family", back_populates="tax_returns")
+    real_estate_fortune = db.relationship(
+        "RealEstateFortune", back_populates="tax_return", uselist=False,
+        cascade="all, delete-orphan",
+    )
     income_statements = db.relationship(
         "IncomeStatement",
         back_populates="tax_return",
@@ -212,6 +217,7 @@ class TaxReturn(db.Model):
             "has_donation_statements": self.has_donation_statements,
             "has_investment_statements": self.has_investment_statements,
             "has_stock_statements": self.has_stock_statements,
+            "has_real_estate_fortune": self.has_real_estate_fortune,
             "is_archived": self.is_archived,
         }
 

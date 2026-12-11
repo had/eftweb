@@ -56,6 +56,7 @@ def create_app(config_name):
     migrate.init_app(app, db, render_as_batch=True)
 
     from .family import models as family_models  # noqa: F401
+    from .family import real_estate_fortune as ifi_models  # noqa: F401
     from .main import main as main_bp
     app.register_blueprint(main_bp)
     from .stocks import stocks as stocks_bp

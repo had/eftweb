@@ -89,6 +89,7 @@ TAX_RETURN_CONFIGURATION_FIELDS = (
     "has_donation_statements",
     "has_investment_statements",
     "has_stock_statements",
+    "has_real_estate_fortune",
 )
 
 INCOME_STATEMENT_AMOUNT_FIELDS = (
@@ -173,6 +174,10 @@ def donation_statement_from_payload(data, tax_return, existing_statement=None):
         raise ValueError("Select a valid donation type")
 
     amount = required_monetary_amount(data.get("amount"), "Donation amount")
+    if existing_statement is not None and amount and any(
+        allocation.amount > 0 for allocation in existing_statement.ifi_allocations
+    ):
+        raise ValueError("This receipt is allocated to IFI; remove its IFI allocation before claiming it for income tax")
     period = data.get("payment_period")
     if period is None and existing_statement is not None and existing_statement.donation_type == donation_type:
         period = existing_statement.payment_period

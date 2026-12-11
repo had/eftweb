@@ -9,6 +9,7 @@ export function taxReturnFieldGroups({
   ifuGroups = [],
   stocks = {},
   annual = {},
+  realEstateFortune = null,
 } = {}) {
   const groups = []
   const addGroup = (title, entries) => {
@@ -99,5 +100,25 @@ export function taxReturnFieldGroups({
     { code: '4BA', label: 'Net taxable unfurnished rental profit', amount: annual.box_4ba },
   ])
 
-  return { groups, pendingDonations: [...new Set(pendingDonations)] }
+  let ifiNotes = [],
+    ifiSourceUrl = null
+  if (realEstateFortune && realEstateFortune.status !== 'disabled') {
+    if (realEstateFortune.status === 'ready') {
+      const filing = realEstateFortune.declaration_fields
+      if (filing) {
+        ifiNotes = filing.notes || []
+        ifiSourceUrl = filing.source_url || null
+        if (filing.fields?.length)
+          groups.push({ title: 'Real estate fortune · 2042-IFI', fields: filing.fields })
+      } else
+        ifiNotes = [
+          'IFI filing fields are unavailable. Reload to retrieve the latest saved declaration.',
+        ]
+    } else if (realEstateFortune.status === 'unprepared') {
+      ifiNotes = ['Save a reviewed declaration in the IFI tab to prepare its tax return fields.']
+    } else {
+      ifiNotes = [realEstateFortune.error || 'Could not load IFI filing fields. Please retry.']
+    }
+  }
+  return { groups, pendingDonations: [...new Set(pendingDonations)], ifiNotes, ifiSourceUrl }
 }

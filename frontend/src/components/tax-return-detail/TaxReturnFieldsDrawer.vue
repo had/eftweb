@@ -22,6 +22,8 @@ const loading = ref(false)
 const error = ref('')
 const groups = ref([])
 const pendingDonations = ref([])
+const ifiNotes = ref([])
+const ifiSourceUrl = ref(null)
 const formatAmount = (value) =>
   formatNumber(value, { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
 let generation = 0
@@ -37,21 +39,32 @@ const loadFields = async () => {
   }
   groups.value = []
   pendingDonations.value = []
+  ifiNotes.value = []
+  ifiSourceUrl.value = null
   error.value = ''
   loading.value = true
   const taxReturn = props.taxReturn
   const base = `/api/tax-returns/${taxReturn.id}`
   const get = async (enabled, path, empty = []) => (enabled ? (await axios.get(path)).data : empty)
   try {
-    const [income, donations, donationTypes, ifu, ifuGroups, stocks, annual] = await Promise.all([
-      get(taxReturn.has_income_statements, `${base}/income-statements`),
-      get(taxReturn.has_donation_statements, `${base}/donation-statements`),
-      get(taxReturn.has_donation_statements, `/api/donation-types?filing_year=${taxReturn.year}`),
-      get(taxReturn.has_investment_statements, `${base}/ifu-statements`),
-      get(taxReturn.has_investment_statements, '/api/ifu-fields'),
-      get(taxReturn.has_stock_statements, `${base}/capital-gain-statements`, {}),
-      get(true, `${base}/annual-amounts`),
-    ])
+    const [income, donations, donationTypes, ifu, ifuGroups, stocks, annual, ifi] =
+      await Promise.all([
+        get(taxReturn.has_income_statements, `${base}/income-statements`),
+        get(taxReturn.has_donation_statements, `${base}/donation-statements`),
+        get(taxReturn.has_donation_statements, `/api/donation-types?filing_year=${taxReturn.year}`),
+        get(taxReturn.has_investment_statements, `${base}/ifu-statements`),
+        get(taxReturn.has_investment_statements, '/api/ifu-fields'),
+        get(taxReturn.has_stock_statements, `${base}/capital-gain-statements`, {}),
+        get(true, `${base}/annual-amounts`),
+        get(taxReturn.has_real_estate_fortune, `${base}/estimation`, {}).catch((requestError) => ({
+          real_estate_fortune: {
+            status: 'error',
+            error:
+              requestError.response?.data?.error ||
+              'Could not load IFI filing fields. Please retry.',
+          },
+        })),
+      ])
     if (current !== generation) return
     const result = taxReturnFieldGroups({
       income,
@@ -61,9 +74,12 @@ const loadFields = async () => {
       ifuGroups,
       stocks: stocks.aggregate,
       annual,
+      realEstateFortune: ifi.real_estate_fortune,
     })
     groups.value = result.groups
     pendingDonations.value = result.pendingDonations
+    ifiNotes.value = result.ifiNotes
+    ifiSourceUrl.value = result.ifiSourceUrl
   } catch (requestError) {
     if (current === generation)
       error.value =
@@ -95,8 +111,8 @@ watch([open, () => props.taxReturn], loadFields)
             >Tax return fields · {{ taxReturn.year }}</DialogTitle
           >
           <DialogDescription class="mt-2 text-sm text-muted-foreground">
-            Amounts to enter from your saved statements, grouped by category and rounded to whole
-            euros per box.
+            Fields to enter from your saved statements and IFI declaration, grouped by category and
+            rounded to whole euros per box.
           </DialogDescription>
           <DialogClose as-child>
             <Button
@@ -123,7 +139,7 @@ watch([open, () => props.taxReturn], loadFields)
               {{ pendingDonations.join(', ') }}.
             </p>
             <p
-              v-if="!groups.length && !pendingDonations.length"
+              v-if="!groups.length && !pendingDonations.length && !ifiNotes.length"
               class="text-sm text-muted-foreground"
             >
               No fields to enter yet. Add statements to this tax return to see their totals here.
@@ -135,16 +151,35 @@ watch([open, () => props.taxReturn], loadFields)
                   <div class="flex items-baseline justify-between gap-4">
                     <dt class="font-mono font-semibold">{{ field.code }}:</dt>
                     <dd class="whitespace-nowrap font-semibold tabular-nums">
-                      {{ formatAmount(field.amount) }}
+                      {{ field.checked ? 'Tick this box' : formatAmount(field.amount) }}
                     </dd>
                   </div>
                   <p class="mt-1 text-xs text-muted-foreground">{{ field.label }}</p>
                 </div>
               </dl>
             </section>
+            <section
+              v-if="ifiNotes.length"
+              class="space-y-2 text-sm"
+              aria-label="IFI filing guidance"
+            >
+              <h2 class="font-semibold">IFI filing guidance</h2>
+              <ul class="list-disc space-y-2 pl-4 text-muted-foreground">
+                <li v-for="note in ifiNotes" :key="note">{{ note }}</li>
+              </ul>
+              <a
+                v-if="ifiSourceUrl"
+                :href="ifiSourceUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="underline underline-offset-2"
+                >Official 2042-IFI form · {{ taxReturn.year }}</a
+              >
+              <Button variant="outline" size="sm" @click="loadFields">Refresh fields</Button>
+            </section>
             <p v-if="groups.length" class="text-xs text-muted-foreground">
-              Only non-zero amounts from enabled statement groups are shown. Review prefilled
-              amounts and any donation carryforwards when completing your return.
+              Only non-zero amounts and applicable checkboxes from enabled groups are shown. Review
+              prefilled amounts and any donation carryforwards when completing your return.
             </p>
           </template>
         </div>

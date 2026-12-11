@@ -38,6 +38,18 @@ const metrics = computed(() => [
         : formatNumber(props.estimate.household_shares),
   },
   { label: 'Marginal tax rate', value: formatRate(props.estimate?.marginal_tax_rate) },
+  ...(props.estimate?.real_estate_fortune &&
+  props.estimate.real_estate_fortune.status !== 'disabled'
+    ? [
+        {
+          label: 'Estimated IFI',
+          value:
+            props.estimate.real_estate_fortune.status === 'ready'
+              ? formatAmount(props.estimate.real_estate_fortune.estimated_ifi)
+              : '—',
+        },
+      ]
+    : []),
 ])
 const progressive = computed(() => props.estimate?.progressive_tax)
 </script>
@@ -47,7 +59,24 @@ const progressive = computed(() => props.estimate?.progressive_tax)
     <CardHeader><CardTitle>Tax summary</CardTitle></CardHeader>
     <CardContent class="space-y-4" aria-live="polite" :aria-busy="estimationLoading">
       <p v-if="estimationError" class="text-sm text-destructive">{{ estimationError }}</p>
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <p
+        v-if="!estimationLoading && estimate?.income_tax?.status === 'error'"
+        role="alert"
+        class="text-sm text-destructive"
+      >
+        Income tax: {{ estimate.income_tax.error }}
+      </p>
+      <p
+        v-if="!estimationLoading && estimate?.real_estate_fortune?.status === 'error'"
+        role="alert"
+        class="text-sm text-destructive"
+      >
+        IFI: {{ estimate.real_estate_fortune.error }}
+      </p>
+      <div
+        class="grid gap-4 sm:grid-cols-2"
+        :class="metrics.length > 5 ? 'xl:grid-cols-6' : 'xl:grid-cols-5'"
+      >
         <div v-for="metric in metrics" :key="metric.label">
           <p class="text-sm text-muted-foreground">{{ metric.label }}</p>
           <div
@@ -58,6 +87,22 @@ const progressive = computed(() => props.estimate?.progressive_tax)
           <p v-else class="mt-1 text-lg font-medium tabular-nums">{{ metric.value }}</p>
         </div>
       </div>
+      <p
+        v-if="!estimationLoading && estimate?.real_estate_fortune?.status === 'ready'"
+        class="text-sm text-muted-foreground"
+      >
+        {{
+          estimate.real_estate_fortune.provisional ? 'Provisional IFI estimate.' : 'IFI estimate.'
+        }}
+        Before income-based plafonnement and foreign IFI credits. See the IFI tab for the breakdown
+        and limitations.
+      </p>
+      <p
+        v-if="!estimationLoading && estimate?.real_estate_fortune?.status === 'unprepared'"
+        class="text-sm text-muted-foreground"
+      >
+        Save a reviewed declaration in the IFI tab to calculate IFI.
+      </p>
       <p class="text-sm text-muted-foreground">
         Partial estimate using supported statement fields only. Salary withholding and supplementary
         pension contributions are excluded.
