@@ -16,18 +16,23 @@ from app.family.models import (
 from app.service import tax_service
 from app.service.tax_service import _calculation_details, _prepare_tax_input, estimate_tax
 from app.stocks import models as stock_models  # noqa: F401 — register Family's stock relationship
+from config import TestingConfig
 from easyfrenchtax import TaxField, TaxSimulator
 from easyfrenchtax.tax_simulator import TaxParameters
 
 
 @pytest.fixture()
-def app():
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        TestingConfig, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{tmp_path / 'tax-service.sqlite'}"
+    )
     app = create_app("testing")
     with app.app_context():
         db.create_all()
         yield app
         db.session.remove()
         db.drop_all()
+        db.engine.dispose()
 
 
 def test_prepare_tax_input_aggregates_supported_fields_and_household():

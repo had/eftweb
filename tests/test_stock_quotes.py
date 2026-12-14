@@ -1,5 +1,4 @@
 import json
-import math
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -88,7 +87,6 @@ def test_quote_metadata_rounding_and_cache_hit(service, monkeypatch):
         "stale": False,
         "error": None,
     }
-    assert service.get_stock_value("AAPL") == (123.46, "USD")
     assert service.get_stock_quote("AAPL") == quote
     assert len(calls) == 1
     assert calls[0]["params"]["apikey"] == "test-secret-key"
@@ -149,9 +147,6 @@ def test_invalid_provider_data_returns_safe_unavailable_quote(service, monkeypat
     assert result["fetched_at"] is None
     assert result["error"]
     json.dumps(result, allow_nan=False)
-    value, currency = service.get_stock_value("AAPL")
-    assert math.isnan(value)
-    assert currency == "NOTICK"
 
 
 @pytest.mark.parametrize("failure", ["timeout", "http", "json"])
@@ -181,7 +176,6 @@ def test_missing_key_skips_requests_and_can_serve_legacy_cache(service, clock, m
     assert result["price"] == "100.25"
     assert result["quote_date"] is None
     assert result["stale"] is True
-    assert service.get_stock_closing_history("MSFT") == {}
 
 
 def test_existing_cache_file_loads_and_new_format_round_trips(
@@ -228,33 +222,6 @@ def test_simultaneous_quote_requests_are_coalesced(service, monkeypatch):
         release.set()
         assert first.result() == second.result()
     assert len(calls) == 1
-
-
-def test_quote_overview_and_history_share_environment_configuration(service, monkeypatch):
-    calls = []
-
-    def get(url, params, timeout):
-        calls.append(params)
-        if params["function"] == "OVERVIEW":
-            return response({"Currency": "EUR"})
-        if params["function"] == "TIME_SERIES_DAILY":
-            return response({"Time Series (Daily)": {"2026-10-23": {"4. close": "99.10"}}})
-        return response(quote_data())
-
-    monkeypatch.setattr(requests, "get", get)
-    service.query_stock_currency = True
-    assert service.get_stock_value("AAPL") == (123.46, "EUR")
-    assert list(service.get_stock_closing_history("AAPL").values()) == [99.1]
-    assert {call["function"] for call in calls} == {"GLOBAL_QUOTE", "OVERVIEW", "TIME_SERIES_DAILY"}
-    assert all(call["apikey"] == "test-secret-key" for call in calls)
-    assert all(
-        "apikey" not in params
-        for params in (
-            service.stockquery_params,
-            service.stockoverview_params,
-            service.history_params,
-        )
-    )
 
 
 def test_quote_api_handles_active_archived_missing_and_non_usd_stocks(service, monkeypatch):

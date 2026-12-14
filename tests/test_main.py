@@ -1,7 +1,6 @@
 from datetime import date
 
 import pytest
-from flask import url_for
 from sqlalchemy.exc import IntegrityError
 
 from app import create_app, db
@@ -13,11 +12,14 @@ from app.family.models import (
     IncomeStatement,
     TaxReturn,
 )
-from app.main.models import Project
+from config import TestingConfig
 
 
 @pytest.fixture()
-def app():
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        TestingConfig, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{tmp_path / 'main.sqlite'}"
+    )
     app = create_app("testing")
     app.config.update({
         "SERVER_NAME": "test.org"
@@ -28,77 +30,6 @@ def app():
     yield app
     db.drop_all()
     app_context.pop()
-
-def test_index(app):
-    client = app.test_client()
-    response = client.get(url_for('main.index'))
-    assert "Hello Guest" in response.get_data(as_text=True)
-
-def test_project(app):
-    client = app.test_client()
-    import time
-    now = time.time()
-
-    # create
-    response_create = client.post(url_for('main.index'), data={
-        'name': f"Unit-test project {now}",
-        'situation': "Married",
-        "nb_children": "3"
-    })
-    assert response_create.status_code == 302
-
-    # check
-    response_project = client.get(url_for('main.project_tax', project_id=1))
-    response_project_data = response_project.get_data(as_text=True)
-    assert f"Project Unit-test project {now}" in response_project_data
-    assert "Married = Yes ; Children = 3" in response_project_data
-
-    #update
-    response_update = client.post(url_for('main.project_update', project_id=1), data={
-        'name': "Unit-test project update",
-        'situation': "Single",
-        "nb_children": "2"
-    })
-    assert response_update.status_code == 302
-    response_project_2 = client.get(url_for('main.project_tax', project_id=1))
-    response_project_2_data = response_project_2.get_data(as_text=True)
-    assert "Project Unit-test project update" in response_project_2_data
-    assert "Married = No ; Children = 2" in response_project_2_data
-
-    # delete (+ redirect to /)
-    response_delete = client.get(url_for('main.project_delete', project_id=1))
-    assert response_delete.status_code == 302
-    assert '<a href="/">/</a>' in response_delete.get_data(as_text=True)
-    response_index = client.get(url_for('main.index'))
-    assert "Unit-test" not in response_index.get_data(as_text=True)
-
-
-def test_tax_statement_api(app):
-    project = Project(name="Tax return API family", married=False, nb_children=0)
-    db.session.add(project)
-    db.session.commit()
-    client = app.test_client()
-    endpoint = f"/api/projects/{project.id}/tax-statements"
-
-    assert client.get(endpoint).get_json() == []
-
-    missing_year = client.post(endpoint, json={})
-    assert missing_year.status_code == 400
-
-    invalid_year = client.post(endpoint, json={"year": "2026"})
-    assert invalid_year.status_code == 400
-
-    created = client.post(endpoint, json={"year": 2026})
-    assert created.status_code == 201
-    assert created.get_json()["year"] == 2026
-
-    listed = client.get(endpoint)
-    assert listed.status_code == 200
-    assert listed.get_json() == [created.get_json()]
-
-    duplicate = client.post(endpoint, json={"year": 2026})
-    assert duplicate.status_code == 409
-
 
 def test_family_members_use_unique_taxpayer_and_child_slots(app):
     family = Family()
@@ -202,10 +133,16 @@ def test_family_api_creates_updates_lists_and_archives_families(app):
     )
     assert updated.status_code == 200
     assert len(updated.get_json()["children"]) == 1
+    detail = client.get(f"/api/families/{family['id']}")
+    assert detail.status_code == 200
+    assert detail.get_json()["taxpayer2"]["date_of_birth"] == "1794-02-26"
+    assert detail.get_json()["children"][0]["first_name"] == "Byron"
+    assert client.get("/api/families/999999").status_code == 404
 
     assert client.get("/api/families").get_json()[0]["id"] == family["id"]
     archived = client.delete(f"/api/families/{family['id']}")
     assert archived.status_code == 200
+    assert client.get(f"/api/families/{family['id']}").status_code == 410
     assert client.get("/api/families").get_json() == []
     assert client.get("/api/families?archived=true").get_json()[0]["id"] == family["id"]
     assert client.put(f"/api/families/{family['id']}", json=family_payload()).status_code == 410
@@ -514,3 +451,12 @@ def test_ifu_statement_model_cascades_with_tax_return(app):
     db.session.delete(tax_return)
     db.session.commit()
     assert IfuStatement.query.count() == 0
+
+
+def test_legacy_routes_are_not_registered(app):
+    rules = {rule.rule for rule in app.url_map.iter_rules()}
+    assert '/' not in rules
+    assert not any(rule.startswith(('/project/', '/api/projects', '/api/taxes/')) for rule in rules)
+    client = app.test_client()
+    for path in ('/', '/project/1', '/api/projects', '/api/taxes/1'):
+        assert client.get(path).status_code == 404

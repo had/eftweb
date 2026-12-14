@@ -1,4 +1,4 @@
-"""Alpha Vantage prices shared by the legacy UI and stock quote API."""
+"""Alpha Vantage quotes for the stock API."""
 
 import atexit
 import json
@@ -15,25 +15,19 @@ import requests
 class Ticker:
     url = "https://www.alphavantage.co/query"
     stockquery_params = {"function": "GLOBAL_QUOTE"}
-    stockoverview_params = {"function": "OVERVIEW"}
-    history_params = {"function": "TIME_SERIES_DAILY", "outputsize": "full"}
-    query_stock_currency = False
 
     def __init__(
         self,
         caching_time=timedelta(hours=1),
-        history_caching_time=timedelta(days=10),
         *,
         cache_filename=Path(__file__).resolve().parents[2] / "_eftweb_ticker_cache.json",
         now=None,
     ):
         self.caching_time = caching_time
-        self.history_caching_time = history_caching_time
         self.retry_cooldown = timedelta(minutes=5)
         self.cache_filename = Path(cache_filename) if cache_filename is not None else None
         self._now = now or (lambda: datetime.now(UTC))
         self.stockvalue_cache = {}
-        self.history_cache = {}
         self._failures = {}
         self._locks = {}
         self._locks_guard = Lock()
@@ -161,16 +155,9 @@ class Ticker:
                 if quote.get("01. symbol", symbol).strip().upper() != symbol:
                     raise ValueError("Wrong symbol")
                 price = self._price(quote["05. price"])
-                currency = "USD"
-                if self.query_stock_currency:
-                    currency = self._query_alphavantage(symbol, self.stockoverview_params)[
-                        "Currency"
-                    ]
-                    if not isinstance(currency, str):
-                        raise ValueError("Invalid currency")
                 entry = {
                     "price": price,
-                    "currency": currency,
+                    "currency": "USD",
                     "quote_date": self._trading_date(quote.get("07. latest trading day")),
                     "fetched_at": self._now().isoformat(),
                 }
@@ -201,40 +188,6 @@ class Ticker:
             "error": message,
         }
 
-    def get_stock_value(self, symbol: str) -> tuple[float, str]:
-        quote = self.get_stock_quote(symbol)
-        return (
-            (float(quote["price"]), quote["currency"])
-            if quote["price"] is not None
-            else (float("nan"), "NOTICK")
-        )
-
-    def get_stock_closing_history(self, symbol: str) -> dict[date, float]:
-        symbol = symbol.strip().upper()
-        with self._lock(("history", symbol)):
-            cached = self.history_cache.get(symbol)
-            if cached and self._now() - self._timestamp(cached[1]) <= self.history_caching_time:
-                return cached[0]
-            data = self._query_alphavantage(symbol, self.history_params)
-            try:
-                history = {
-                    date.fromisoformat(day): float(self._price(value["4. close"]))
-                    for day, value in data["Time Series (Daily)"].items()
-                }
-            except (KeyError, TypeError, ValueError, AttributeError, InvalidOperation):
-                return cached[0] if cached else {}
-            self.history_cache[symbol] = (history, self._now())
-            return history
-
-    def get_historical_price_with_fallback(
-        self, symbol: str, day: date, max_fallback_days: int = 5
-    ) -> float:
-        history = self.get_stock_closing_history(symbol)
-        for _ in range(max_fallback_days):
-            if day in history:
-                return history[day]
-            day -= timedelta(days=1)
-        return float("inf")
 
 
 ticker = Ticker()

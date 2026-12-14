@@ -58,6 +58,8 @@ def test_purchases_migration_preserves_rsu_sales_retries_and_can_be_reapplied(
                 )
             )
         upgrade(directory=MIGRATIONS, revision=REVISION)
+        with db.engine.connect() as connection:
+            assert connection.execute(sa.text("SELECT quantity FROM sale_events")).scalar_one() == 12
         # Exercise current ORM/API code only after applying its current schema.
         upgrade(directory=MIGRATIONS, revision="head")
         client = app.test_client()
@@ -94,9 +96,6 @@ def test_purchases_migration_preserves_rsu_sales_retries_and_can_be_reapplied(
             assert connection.execute(
                 sa.text("SELECT id, vesting_id, quantity FROM stock_sale_allocations")
             ).one() == (7, 1, 5)
-            assert (
-                connection.execute(sa.text("SELECT quantity FROM sale_events")).scalar_one() == 12
-            )
             assert (
                 connection.execute(sa.text("SELECT quantity FROM stock_grants")).scalar_one() == 100
             )

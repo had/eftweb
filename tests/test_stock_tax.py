@@ -383,6 +383,35 @@ def test_return_isolation_and_archive_rules(app, context):
     assert preview(client, context).status_code == 410
 
 
+def test_delete_capital_gain_statement_updates_estimate_and_checks_return(app, context):
+    client = app.test_client()
+    base = f"/api/tax-returns/{context.id}"
+    created = client.post(
+        base + "/capital-gain-statements",
+        json={"title": "Broker", "capital_result": "100"},
+    )
+    assert created.status_code == 201
+    statement_id = created.get_json()["id"]
+    detail = base + f"/capital-gain-statements/{statement_id}"
+    assert client.get(base + "/estimation").get_json()["tax_result"]["capital_gain_3VG"] == 100
+
+    other = TaxReturn(family=Family(), year=2025, has_stock_statements=True)
+    db.session.add(other)
+    db.session.commit()
+    assert client.delete(
+        f"/api/tax-returns/{other.id}/capital-gain-statements/{statement_id}"
+    ).status_code == 404
+    context.is_archived = True
+    db.session.commit()
+    assert client.delete(detail).status_code == 410
+    context.is_archived = False
+    db.session.commit()
+
+    assert client.delete(detail).status_code == 204
+    assert client.get(base + "/capital-gain-statements").get_json()["statements"] == []
+    assert client.get(base + "/estimation").get_json()["tax_result"]["capital_gain_3VG"] == 0
+
+
 def test_fx_parsing_direction_coverage_lookback_and_override(app, monkeypatch):
     xml = b'<Envelope><Cube><Cube time="2024-01-05"><Cube currency="USD" rate="1.25"/></Cube></Cube></Envelope>'
     assert parse_ecb(xml) == {date(2024, 1, 5): Decimal("1.25")}
